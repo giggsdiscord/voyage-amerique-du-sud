@@ -726,7 +726,7 @@ i.point-resa { width: 8px !important; height: 8px !important; border-radius: 50%
 .puce-idee { min-height: 36px; padding: 6px 12px; border-radius: 99px; border: 1px dashed var(--c); background: var(--surface); color: var(--encre); font-weight: 700; font-size: .85rem; cursor: pointer; text-align: left; }
 .puce-idee small { color: var(--accent); font-weight: 800; }
 .mini-form { display: flex; flex-direction: column; gap: 8px; }
-.mini-form input, .mini-form select { min-height: 44px; padding: 8px 10px; border-radius: 12px; border: 1px solid var(--trait); background: var(--surface); color: var(--encre); font: inherit; width: 100%; }
+.mini-form input, .mini-form select, .mini-form textarea { min-height: 44px; padding: 8px 10px; border-radius: 12px; border: 1px solid var(--trait); background: var(--surface); color: var(--encre); font: inherit; width: 100%; }
 .mini-form .rangee { display: flex; gap: 8px; }
 .mini-form .rangee > * { flex: 1; min-width: 0; }
 
@@ -756,3 +756,9 @@ i.point-resa { width: 8px !important; height: 8px !important; border-radius: 50%
   flex: none; margin-top: 8px; min-height: 36px; padding: 6px 12px; border-radius: 99px; border: 0;
   background: var(--primaire); color: var(--primaire-encre); font-weight: 800; font-size: .85rem; cursor: pointer; white-space: nowrap;
 }
+.mini-form textarea { resize: vertical; line-height: 1.45; }
+/* Modifier le nom et la description d'une activité */
+.act-modif { margin-top: 10px; }
+.act-modif > summary { list-style: none; cursor: pointer; display: inline-flex; min-height: 36px; align-items: center; font-size: .85rem; font-weight: 800; color: var(--primaire); }
+.act-modif > summary::-webkit-details-marker { display: none; }
+.act-modif[open] > summary { margin-bottom: 6px; }

@@ -2384,7 +2384,7 @@
 
   function evenements() {
     document.addEventListener('click', function (ev) {
-      var c = ev.target.closest('[data-fiche],[data-fermer],[data-carte],[data-moins],[data-plus],[data-marge-moins],[data-marge-plus],[data-rab-moins],[data-rab-plus],[data-act-on],[data-act-off],[data-onglet-fiche],[data-copier],[data-filtre],[data-section],[data-sync],[data-pg-haut],[data-pg-bas],[data-creer-jour],[data-idee],[data-jour-ajout],[data-jour-suppr],[data-ap-suppr],[data-ee-reset],[data-aller-section],#plan-copier,#plan-reset,#bouton-activites,#bouton-ensemble,#bouton-hors-ligne,#bouton-position,#afaire-masquer,#partager,#agenda,#sauvegarder,#taux-maj,#depenses-copier,#journal-copier,#bagages-vider,[data-devise],[data-suppr-depense],[data-suppr-bagage],[data-journal-modifier],[data-journal-supprimer],[data-qui],[data-filtre-qui],[data-decision],[data-scenario-charger],[data-scenario-supprimer],[data-suppr-urgence],[data-pays-ouvrir],[data-devise-ouvrir],#scenario-enregistrer,#decisions-copier,[data-recaler],[data-fixer],[data-defixer],#hl-carte,#hl-meteo,#lien-proches');
+      var c = ev.target.closest('[data-fiche],[data-fermer],[data-carte],[data-moins],[data-plus],[data-marge-moins],[data-marge-plus],[data-rab-moins],[data-rab-plus],[data-act-on],[data-act-off],[data-onglet-fiche],[data-copier],[data-filtre],[data-section],[data-sync],[data-pg-haut],[data-pg-bas],[data-creer-jour],[data-act-sauver],[data-act-retablir],[data-idee],[data-jour-ajout],[data-jour-suppr],[data-ap-suppr],[data-ee-reset],[data-aller-section],#plan-copier,#plan-reset,#bouton-activites,#bouton-ensemble,#bouton-hors-ligne,#bouton-position,#afaire-masquer,#partager,#agenda,#sauvegarder,#taux-maj,#depenses-copier,#journal-copier,#bagages-vider,[data-devise],[data-suppr-depense],[data-suppr-bagage],[data-journal-modifier],[data-journal-supprimer],[data-qui],[data-filtre-qui],[data-decision],[data-scenario-charger],[data-scenario-supprimer],[data-suppr-urgence],[data-pays-ouvrir],[data-devise-ouvrir],#scenario-enregistrer,#decisions-copier,[data-recaler],[data-fixer],[data-defixer],#hl-carte,#hl-meteo,#lien-proches');
       if (!c) return;
       if (c.hasAttribute('data-sync')) { actionSync(c.getAttribute('data-sync'), c); return; }
       if (c.hasAttribute('data-onglet-fiche')) { choisirOngletFiche(c.getAttribute('data-onglet-fiche')); return; }
@@ -2413,6 +2413,8 @@
         if (rc) { deplacerDansJour(rc.e, rc.a, haut ? -1 : 1); rafraichir(); refocus('[data-pg-' + (haut ? 'haut' : 'bas') + '="' + kc + '"]'); }
         return;
       }
+      if (c.hasAttribute('data-act-sauver')) { sauverModifAct(c.getAttribute('data-act-sauver'), c); return; }
+      if (c.hasAttribute('data-act-retablir')) { delete activitesEdit[c.getAttribute('data-act-retablir')]; ecrire(CLES4.act, activitesEdit); delete ouverts['modif|' + c.getAttribute('data-act-retablir')]; injecter(); rafraichir(); toast('Texte d’origine rétabli'); return; }
       if (c.hasAttribute('data-creer-jour')) { creerDansJour(c.getAttribute('data-etape'), +c.getAttribute('data-creer-jour'), c); return; }
       if (c.hasAttribute('data-idee')) { ideeDansJour(c.getAttribute('data-idee'), +c.getAttribute('data-idee-jour')); return; }
       if (c.hasAttribute('data-jour-ajout')) {
@@ -2744,10 +2746,11 @@
   /* ---------- Programme jour par jour, activités ajoutées, étapes modifiées ----------
      La durée d'une étape est un nombre de jours fixe (J1, J2, J3…). Chaque activité se place dans un jour
      et s'ordonne dans la journée. Tout se synchronise entre les téléphones. */
-  var CLES4 = { prog: 'voyage-programme-v1', perso: 'voyage-activites-ajoutees-v1', edit: 'voyage-etapes-modifiees-v1' };
+  var CLES4 = { prog: 'voyage-programme-v1', perso: 'voyage-activites-ajoutees-v1', edit: 'voyage-etapes-modifiees-v1', act: 'voyage-activites-modifiees-v1' };
   var prog = lire(CLES4.prog, {});             // « étape|activité » -> [jour, ordre] ; jour 0 = volontairement non placée
   var activitesPerso = lire(CLES4.perso, []);  // activités ajoutées dans l'appli : { id, etape, nom, jours, cout, statut }
   var etapesEdit = lire(CLES4.edit, {});       // étape -> { nom, notes } modifiés dans l'appli
+  var activitesEdit = lire(CLES4.act, {});     // activité du voyage -> { nom, description } modifiés dans l'appli
 
   // Applique les activités ajoutées et les textes modifiés sur les données du voyage
   function injecter() {
@@ -2757,7 +2760,12 @@
       var ed = etapesEdit[e.id] || {};
       e.nom = ed.nom || e._orig.nom;
       e.notes = typeof ed.notes === 'string' ? ed.notes : e._orig.notes;
-      e.activites = e._orig.activites.concat(activitesPerso.filter(function (p) { return p.etape === e.id; }).map(function (p) {
+      e.activites = e._orig.activites.map(function (a) {
+        var m = activitesEdit[a.id];
+        if (!m) return a;
+        var c = Object.assign({}, a, m); c.modifiee = true;
+        return c;
+      }).concat(activitesPerso.filter(function (p) { return p.etape === e.id; }).map(function (p) {
         return { id: p.id, nom: p.nom, jours: p.jours || 0, cout: p.cout || null, statut: p.statut || 'prevu', description: p.description || '', perso: true };
       }));
     });
@@ -2984,13 +2992,13 @@
       (modeProches ? '' : '<button type="button" class="poignee" data-glisser="act" data-cle="' + esc(a.id) + '" aria-label="Déplacer « ' + esc(a.nom) + ' » (glisser, ou flèches haut et bas)">' + ICO_POIGNEE + '</button>') +
       '<details class="act-ligne" data-ouvert="' + esc(ko) + '"' + (ouverts[ko] ? ' open' : '') + '><summary>' +
       '<span class="nom">' + esc(a.nom) + '</span><span class="meta">' + metaAct(e, a) + '</span></summary><div class="act-corps">' +
-      (a.description ? '<p class="desc">' + esc(a.description) + '</p>' : '');
+      (a.description ? '<p class="desc">' + esc(a.description) + '</p>' : (modeProches ? '' : '<p class="desc doux">Pas encore de description.</p>'));
     if (!modeProches) {
       opts = '<option value="0"' + (jour ? '' : ' selected') + '>À placer</option>';
       for (n = 1; n <= D; n++) opts += '<option value="' + n + '"' + (n === jour ? ' selected' : '') + '>J' + n + ' · ' + esc(dJour(x.arrivee + (n - 1) * JOUR)) + '</option>';
       h += '<div class="act-actions"><label class="mini-champ">Changer de jour<select data-pg-jour="' + esc(cle) + '">' + opts + '</select></label>' +
         '<button type="button" class="bouton" data-act-off="' + esc(a.id) + '">Retirer</button>' +
-        (a.perso ? '<button type="button" class="bouton danger" data-ap-suppr="' + esc(a.id) + '">Supprimer</button>' : '') + '</div>';
+        (a.perso ? '<button type="button" class="bouton danger" data-ap-suppr="' + esc(a.id) + '">Supprimer</button>' : '') + '</div>' + modifAct(a);
     }
     return h + '</div></details></div>';
   }
@@ -2999,8 +3007,8 @@
     var ko = 'act|' + a.id;
     return '<div class="idee"><details class="act-ligne" data-ouvert="' + esc(ko) + '"' + (ouverts[ko] ? ' open' : '') + '><summary>' +
       '<span class="nom">' + esc(a.nom) + '</span><span class="meta"><span class="badge ' + esc(a.statut) + '">' + esc(STATUTS[a.statut] || a.statut) + '</span>' + metaAct(e, a) + '</span></summary>' +
-      '<div class="act-corps">' + (a.description ? '<p class="desc">' + esc(a.description) + '</p>' : '<p class="desc doux">Pas de description.</p>') +
-      (a.perso ? '<div class="act-boutons"><button type="button" class="bouton danger" data-ap-suppr="' + esc(a.id) + '">Supprimer</button></div>' : '') + '</div></details>' +
+      '<div class="act-corps">' + (a.description ? '<p class="desc">' + esc(a.description) + '</p>' : '<p class="desc doux">Pas encore de description.</p>') +
+      (a.perso ? '<div class="act-boutons"><button type="button" class="bouton danger" data-ap-suppr="' + esc(a.id) + '">Supprimer</button></div>' : '') + modifAct(a) + '</div></details>' +
       '<button type="button" class="bouton-ajout" data-act-on="' + esc(a.id) + '" aria-label="Ajouter « ' + esc(a.nom) + ' » au programme">+ Ajouter</button></div>';
   }
   /* « + Activité » dans un jour : une idée de l'étape, ou une nouvelle activité */
@@ -3013,6 +3021,7 @@
       '<div class="mini-form"><input type="text" class="mf-nom" maxlength="60" autocomplete="off" placeholder="Nom : resto, balade, visite…" aria-label="Nom de l\'activité">' +
       '<div class="rangee"><select class="mf-jours" aria-label="Durée"><option value="0">Dans la journée</option><option value="1">1 jour entier</option><option value="2">2 jours</option></select>' +
       '<input type="text" class="mf-cout" inputmode="decimal" autocomplete="off" placeholder="€ / pers." aria-label="Coût par personne en euros"></div>' +
+      '<textarea class="mf-desc" rows="2" maxlength="1000" placeholder="Description (facultatif) : horaires, adresse, conseils…" aria-label="Description de l\'activité"></textarea>' +
       '<button type="button" class="bouton plein" data-creer-jour="' + n + '" data-etape="' + esc(e.id) + '">Ajouter au J' + n + '</button></div></div></details>';
   }
 
@@ -3070,13 +3079,43 @@
     return html;
   }
 
+  /* « Modifier » dans le détail d'une activité : son nom et sa description */
+  function modifAct(a) {
+    var ko = 'modif|' + a.id;
+    return '<details class="act-modif" data-ouvert="' + esc(ko) + '"' + (ouverts[ko] ? ' open' : '') + '><summary>✏️ Modifier le nom et la description</summary>' +
+      '<div class="mini-form" data-modif="' + esc(a.id) + '">' +
+      '<input type="text" class="ma-nom" maxlength="60" autocomplete="off" value="' + esc(a.nom) + '" aria-label="Nom de l\'activité">' +
+      '<textarea class="ma-desc" rows="4" maxlength="1000" placeholder="Horaires, adresse, conseils, liens…" aria-label="Description">' + esc(a.description || '') + '</textarea>' +
+      '<div class="act-boutons" style="margin-top:0"><button type="button" class="bouton plein" data-act-sauver="' + esc(a.id) + '">Enregistrer</button>' +
+      (a.modifiee ? '<button type="button" class="bouton" data-act-retablir="' + esc(a.id) + '">Rétablir l\'original</button>' : '') + '</div></div></details>';
+  }
+  function sauverModifAct(id, bouton) {
+    var f = bouton.closest('[data-modif]'), nom = (f.querySelector('.ma-nom').value || '').trim().slice(0, 60);
+    var desc = (f.querySelector('.ma-desc').value || '').trim().slice(0, 1000);
+    if (!nom) { toast('Le nom ne peut pas être vide'); f.querySelector('.ma-nom').focus(); return; }
+    var p = activitesPerso.filter(function (x) { return x.id === id; })[0];
+    if (p) { p.nom = nom; p.description = desc; ecrire(CLES4.perso, activitesPerso); }
+    else {
+      var r = activiteParId(id), o = r && (r.e._orig.activites.filter(function (x) { return x.id === id; })[0]);
+      if (!o) return;
+      var m = {};
+      if (nom !== o.nom) m.nom = nom;
+      if (desc !== (o.description || '')) m.description = desc;
+      if (Object.keys(m).length) activitesEdit[id] = m; else delete activitesEdit[id];
+      ecrire(CLES4.act, activitesEdit);
+    }
+    delete ouverts['modif|' + id];
+    injecter(); rafraichir(); toast('Activité modifiée ✓');
+  }
+
   // « Ajouter au J… » d'un jour : crée l'activité et la place dans ce jour
   function creerDansJour(eid, n, bouton) {
     var f = bouton.closest('.mini-form'), champNom = f.querySelector('.mf-nom');
     var nom = (champNom.value || '').trim().slice(0, 60);
     if (!nom) { toast('Donnez un nom à l\'activité'); champNom.focus(); return; }
     var c = nombre(f.querySelector('.mf-cout').value), j = parseInt(f.querySelector('.mf-jours').value, 10) || 0, id = 'ap-' + Date.now();
-    activitesPerso.push({ id: id, etape: eid, nom: nom, jours: j, cout: c && c > 0 ? [c, c] : null, statut: 'prevu' });
+    var desc = (f.querySelector('.mf-desc').value || '').trim().slice(0, 1000);
+    activitesPerso.push({ id: id, etape: eid, nom: nom, jours: j, cout: c && c > 0 ? [c, c] : null, statut: 'prevu', description: desc });
     plan.activites[id] = false; // pas encore au programme : mettreDansJour l'y met, au bon jour
     ecrire(CLES4.perso, activitesPerso);
     delete ouverts['nj|' + eid + '|' + n];
@@ -3320,6 +3359,7 @@
     dico('pg', function () { return prog; }, CLES4.prog, function () { return prog; }),
     liste('ap', function () { return activitesPerso; }, CLES4.perso),
     dico('ee', function () { return etapesEdit; }, CLES4.edit, function () { return etapesEdit; }),
+    dico('ae', function () { return activitesEdit; }, CLES4.act, function () { return activitesEdit; }),
     dico('a', function () { return plan.activites; }, CLE_PLAN, function () { return plan; }),
     dico('m', function () { return plan.marges; }, CLE_PLAN, function () { return plan; }),
     dico('f', function () { return faits; }, CLE_FAIT, function () { return faits; }),
