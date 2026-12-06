@@ -34,7 +34,7 @@
       "activites": [
         {"id":"beagle","nom":"Canal Beagle en bateau","jours":0,"statut":"prevu","lat":-54.87,"lng":-68.15,"description":"Phare des Éclaireurs, îles aux otaries et cormorans.","cout":[50,80]},
         {"id":"isla-martillo","nom":"Île Martillo (manchots)","jours":1,"statut":"prevu","lat":-54.908,"lng":-67.383,"description":"Colonie de manchots de Magellan et papous sur le canal Beagle, près de l'estancia Harberton. Une seule agence est autorisée à débarquer et marcher parmi les manchots : places très limitées, réserver tôt. Saison d'octobre à mars environ.","cout":[150,250]},
-        {"id":"pn-terre-de-feu","nom":"Parc national Terre de Feu","jours":1,"statut":"prevu","lat":-54.84,"lng":-68.55,"description":"Sentier côtier, Bahía Lapataia : fin de la route 3.","cout":[35,50]},
+        {"id":"pn-terre-de-feu","nom":"Parc national Terre de Feu","jours":1,"statut":"prevu","lat":-54.84,"lng":-68.55,"description":"Sentier côtier, Bahía Lapataia : fin de la route 3. 💡 Astuce : y aller en Uber avant l'ouverture du parc (8 h), avant que le garde prenne son poste à l'entrée. À vérifier le jour J.","cout":[35,50]},
         {"id":"laguna-esmeralda","nom":"Laguna Esmeralda","jours":1,"statut":"suggestion","lat":-54.67,"lng":-68.15,"description":"Randonnée en tourbière jusqu'à une lagune émeraude sous un glacier.","cout":[0,20]},
         {"id":"glaciar-martial","nom":"Glacier Martial","jours":0,"statut":"suggestion","lat":-54.78,"lng":-68.4,"description":"Montée à pied au-dessus de la ville, vue sur le canal Beagle.","cout":[0,10]}
       ]

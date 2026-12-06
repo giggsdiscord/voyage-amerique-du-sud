@@ -2341,6 +2341,7 @@
     document.addEventListener('click', function (ev) {
       var c = ev.target.closest('[data-fiche],[data-fermer],[data-carte],[data-moins],[data-plus],[data-marge-moins],[data-marge-plus],[data-copier],[data-filtre],[data-section],[data-sync],[data-aller-section],#plan-copier,#plan-reset,#bouton-activites,#bouton-ensemble,#bouton-hors-ligne,#bouton-position,#afaire-masquer,#partager,#agenda,#sauvegarder,#taux-maj,#depenses-copier,#journal-copier,#bagages-vider,[data-devise],[data-suppr-depense],[data-suppr-bagage],[data-journal-modifier],[data-journal-supprimer],[data-qui],[data-filtre-qui],[data-decision],[data-scenario-charger],[data-scenario-supprimer],[data-suppr-urgence],[data-pays-ouvrir],[data-devise-ouvrir],#scenario-enregistrer,#decisions-copier,[data-recaler],[data-fixer],[data-defixer],#hl-carte,#hl-meteo,#lien-proches');
       if (!c) return;
+      if (c.hasAttribute('data-sync')) { actionSync(c.getAttribute('data-sync'), c); return; }
       if (c.hasAttribute('data-recaler')) { recaler(c.getAttribute('data-recaler')); return; }
       if (c.hasAttribute('data-fixer')) {
         fixes[c.getAttribute('data-fixer')] = { date: c.getAttribute('data-date'), motif: '' };
