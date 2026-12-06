@@ -1,6 +1,6 @@
 /* Voyage Amérique du Sud : appli hors ligne.
    Toutes les données viennent de data/voyage.json.
-   Les réglages, cases cochées, dépenses, journal et notes restent sur le téléphone (localStorage). */
+   Tout est enregistré sur le téléphone (localStorage) puis synchronisé entre les profils connectés (Supabase). */
 (function () {
   'use strict';
 
@@ -949,7 +949,7 @@
   function lire(cle, defaut) {
     try { var v = JSON.parse(localStorage.getItem(cle)); return v == null ? defaut : v; } catch (e) { return defaut; }
   }
-  function ecrire(cle, v) { try { localStorage.setItem(cle, JSON.stringify(v)); } catch (e) { toast('Enregistrement impossible sur ce téléphone'); } }
+  function ecrire(cle, v) { try { localStorage.setItem(cle, JSON.stringify(v)); } catch (e) { toast('Enregistrement impossible sur ce téléphone'); } apresSauvegarde(); }
   function nombre(s) { var n = parseFloat(String(s).replace(/\s/g, '').replace(',', '.')); return isFinite(n) ? n : null; }
   var fmtNombre = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 });
   var fmtEntier = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 });
@@ -2533,7 +2533,7 @@
       }
       else if (t.id === 'budget-cible') {
         var bc = nombre(t.value);
-        if (bc && bc > 0) ecrire(CLES3.cible, bc); else { try { localStorage.removeItem(CLES3.cible); } catch (err) { /* ignoré */ } }
+        if (bc && bc > 0) ecrire(CLES3.cible, bc); else { try { localStorage.removeItem(CLES3.cible); } catch (err) { /* ignoré */ } apresSauvegarde(); }
         rendreDepenses();
       }
       else if (t.hasAttribute && t.hasAttribute('data-nom-qui')) { rendreAFaire(); }
@@ -2649,60 +2649,138 @@
   var PROFILS = ['Marine', 'Guilhem'];
   var GROUPES = { j: 'jours', a: 'activites', m: 'marges' };
   var sync = (function () {
-    try { var s = JSON.parse(localStorage.getItem(CLE_SYNC)); if (s && typeof s === 'object') return { token: s.token || null, nom: s.nom || null, aChanger: !!s.aChanger, ts: s.ts || {} }; } catch (e) { /* ignoré */ }
-    return { token: null, nom: null, aChanger: false, ts: {} };
+    try { var s = JSON.parse(localStorage.getItem(CLE_SYNC)); if (s && typeof s === 'object') return { token: s.token || null, nom: s.nom || null, aChanger: !!s.aChanger, ts: s.ts || {}, pousse: typeof s.pousse === 'number' ? s.pousse : -1 }; } catch (e) { /* ignoré */ }
+    return { token: null, nom: null, aChanger: false, ts: {}, pousse: -1 };
   })();
   var precedent = null, syncEnCours = false, syncRejouer = false, minuterieSync = null;
 
   function sauverSync() { try { localStorage.setItem(CLE_SYNC, JSON.stringify(sync)); } catch (e) { /* ignoré */ } }
 
+  /* Ce qui est synchronisé : chaque « magasin » se découpe en entrées (une par clé ou par élément de liste).
+     p = préfixe de l'entrée ; une entrée = { v: valeur, t: heure de modification } ; v = null veut dire « supprimé ». */
+  var CLE_SNAP = 'voyage-sync-snap-v1';
+  function brut(cle, v) { try { localStorage.setItem(cle, JSON.stringify(v)); } catch (e) { /* ignoré */ } }
+  function stable(v) {
+    if (v === undefined) return 'u';
+    if (v === null || typeof v !== 'object') return JSON.stringify(v);
+    if (Array.isArray(v)) return '[' + v.map(stable).join(',') + ']';
+    return '{' + Object.keys(v).sort().map(function (k) { return JSON.stringify(k) + ':' + stable(v[k]); }).join(',') + '}';
+  }
+  // magasin « dictionnaire » : une entrée par clé (obj = fonction qui renvoie le dictionnaire, tout = ce qu'on enregistre)
+  function dico(p, obj, cle, tout) {
+    return {
+      p: p,
+      lire: function () { var o = obj() || {}, r = {}; Object.keys(o).forEach(function (k) { r[k] = o[k]; }); return r; },
+      ecrire: function (k, v) { var o = obj(); if (!o) return; if (v == null) delete o[k]; else o[k] = v; },
+      sauver: function () { brut(cle, tout()); }
+    };
+  }
+  // magasin « liste » : une entrée par élément, repéré par son id
+  function liste(p, arr, cle, tout) {
+    return {
+      p: p,
+      lire: function () { var r = {}; (arr() || []).forEach(function (x) { if (x && x.id != null) r[String(x.id)] = x; }); return r; },
+      ecrire: function (id, v) {
+        var a = arr(); if (!a) return;
+        var i = -1; a.forEach(function (x, n) { if (x && String(x.id) === id) i = n; });
+        if (v == null) { if (i >= 0) a.splice(i, 1); } else if (i >= 0) a[i] = v; else a.push(v);
+      },
+      sauver: function () { brut(cle, tout ? tout() : arr()); }
+    };
+  }
+  // magasin « valeur seule »
+  function seul(p, get, set) {
+    return {
+      p: p, seul: true,
+      lire: function () { var v = get(); return v == null ? {} : { '': v }; },
+      ecrire: function (k, v) { set(v == null ? null : v); },
+      sauver: function () { /* set enregistre déjà */ }
+    };
+  }
+  var MAGASINS = [
+    seul('debut', function () { return plan.debut; }, function (v) { plan.debut = v || null; brut(CLE_PLAN, plan); }),
+    dico('j', function () { return plan.jours; }, CLE_PLAN, function () { return plan; }),
+    dico('a', function () { return plan.activites; }, CLE_PLAN, function () { return plan; }),
+    dico('m', function () { return plan.marges; }, CLE_PLAN, function () { return plan; }),
+    dico('f', function () { return faits; }, CLE_FAIT, function () { return faits; }),
+    liste('dep', function () { return depenses; }, CLES.depenses),
+    dico('tm', function () { return taux.manuel; }, CLES.taux, function () { return taux; }),
+    dico('bc', function () { return bagages.coches; }, CLES.bagages, function () { return bagages; }),
+    liste('bp', function () { return bagages.perso; }, CLES.bagages, function () { return bagages; }),
+    dico('jo', function () { return journal; }, CLES.journal, function () { return journal; }),
+    dico('no', function () { return notesPerso; }, CLES.notes, function () { return notesPerso; }),
+    dico('he', function () { return hebs; }, CLES2.heb, function () { return hebs; }),
+    liste('sc', function () { return scenarios; }, CLES2.scenarios),
+    dico('de', function () { return decisions; }, CLES2.decisions, function () { return decisions; }),
+    dico('qn', function () { return qui.noms; }, CLES2.qui, function () { return qui; }),
+    dico('qt', function () { return qui.taches; }, CLES2.qui, function () { return qui; }),
+    liste('ur', function () { return urgence; }, CLES2.urgence),
+    dico('fx', function () { return fixes; }, CLES3.fixes, function () { return fixes; }),
+    seul('bu', function () { return lire(CLES3.cible, null); }, function (v) {
+      try { if (v == null) localStorage.removeItem(CLES3.cible); else localStorage.setItem(CLES3.cible, JSON.stringify(v)); } catch (e) { /* ignoré */ }
+    })
+  ];
+  function cleEntree(m, k) { return m.seul ? m.p : m.p + ':' + k; }
   function aplatir() {
     var o = {};
-    if (plan.debut) o.debut = plan.debut;
-    Object.keys(GROUPES).forEach(function (c) {
-      Object.keys(plan[GROUPES[c]]).forEach(function (k) { o[c + ':' + k] = plan[GROUPES[c]][k]; });
+    MAGASINS.forEach(function (m) {
+      var l = m.lire();
+      Object.keys(l).forEach(function (k) { o[cleEntree(m, k)] = l[k]; });
     });
-    Object.keys(faits).forEach(function (k) { o['f:' + k] = faits[k]; });
     return o;
   }
+  function empreintes(cur) {
+    var o = {};
+    Object.keys(cur).forEach(function (k) { o[k] = stable(cur[k]); });
+    return o;
+  }
+  function sauverSnap() { brut(CLE_SNAP, precedent); }
 
   function marquerModifs() {
-    var maintenant = Date.now(), cur = aplatir(), prec = precedent || {};
-    Object.keys(cur).forEach(function (k) { if (prec[k] !== cur[k]) sync.ts[k] = maintenant; });
-    Object.keys(prec).forEach(function (k) { if (!(k in cur)) sync.ts[k] = maintenant; });
+    if (!precedent) return;
+    var maintenant = Date.now(), cur = empreintes(aplatir());
+    Object.keys(cur).forEach(function (k) { if (precedent[k] !== cur[k]) sync.ts[k] = maintenant; });
+    Object.keys(precedent).forEach(function (k) { if (!(k in cur)) sync.ts[k] = maintenant; });
     precedent = cur;
-    sauverSync();
+    sauverSync(); sauverSnap();
   }
 
+  // Entrées à envoyer : celles modifiées depuis le dernier envoi réussi (ou tout, la toute première fois)
   function entreesSync() {
-    var cur = aplatir(), o = {};
-    Object.keys(sync.ts).forEach(function (k) { o[k] = { v: k in cur ? cur[k] : null, t: sync.ts[k] }; });
-    Object.keys(cur).forEach(function (k) { if (!(k in o)) o[k] = { v: cur[k], t: 0 }; });
+    var cur = aplatir(), o = {}, depuis = typeof sync.pousse === 'number' ? sync.pousse : -1;
+    Object.keys(sync.ts).forEach(function (k) {
+      if (sync.ts[k] >= depuis) o[k] = { v: k in cur ? cur[k] : null, t: sync.ts[k] };
+    });
+    if (depuis < 0) Object.keys(cur).forEach(function (k) { if (!(k in o)) o[k] = { v: cur[k], t: 0 }; });
     return o;
   }
 
+  var rendreApres = false;
+  function rendreApresSync() {
+    var a = document.activeElement;
+    // On ne redessine pas pendant que quelqu'un tape : on attend qu'il ait fini
+    if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) { rendreApres = true; return; }
+    rendreApres = false;
+    try { rafraichir(); majPastille(); } catch (e) { /* ignoré */ }
+  }
+  document.addEventListener('focusout', function () { if (rendreApres) setTimeout(rendreApresSync, 150); });
+
   function appliquerSync(distant) {
-    var change = false;
+    var change = false, touches = {}, cur = aplatir();
     Object.keys(distant || {}).forEach(function (k) {
       var r = distant[k];
       if (!r || typeof r.t !== 'number' || r.t <= (sync.ts[k] || 0)) return;
-      var i = k.indexOf(':'), g = i < 0 ? k : k.slice(0, i), id = k.slice(i + 1), v = r.v;
-      if (g === 'debut') {
-        if ((plan.debut || null) !== (v || null)) { plan.debut = v || null; change = true; }
-      } else {
-        var carte_ = g === 'f' ? faits : (GROUPES[g] ? plan[GROUPES[g]] : null);
-        if (!carte_) return;
-        if (v === null || v === undefined) { if (id in carte_) { delete carte_[id]; change = true; } }
-        else if (carte_[id] !== v) { carte_[id] = v; change = true; }
-      }
+      var i = k.indexOf(':'), p = i < 0 ? k : k.slice(0, i), sub = i < 0 ? '' : k.slice(i + 1);
+      var m = MAGASINS.filter(function (x) { return x.p === p; })[0];
+      if (!m) return;
+      var local = k in cur ? stable(cur[k]) : null, dist = r.v == null ? null : stable(r.v);
+      if (local !== dist) { m.ecrire(sub, r.v == null ? null : r.v); touches[p] = m; change = true; }
       sync.ts[k] = r.t;
     });
-    precedent = aplatir();
-    sauverSync();
-    if (change) {
-      try { localStorage.setItem(CLE_PLAN, JSON.stringify(plan)); localStorage.setItem(CLE_FAIT, JSON.stringify(faits)); } catch (e) { /* ignoré */ }
-      if (donnees) afficherVue();
-    }
+    Object.keys(touches).forEach(function (p) { touches[p].sauver(); });
+    precedent = empreintes(aplatir());
+    sauverSync(); sauverSnap();
+    if (change && donnees) rendreApresSync();
   }
 
   function appelSync(fonction, corps) {
@@ -2723,9 +2801,10 @@
     if (!sync.token || sync.aChanger || navigator.onLine === false) return;
     if (syncEnCours) { syncRejouer = true; return; }
     syncEnCours = true;
+    var debutEnvoi = Date.now();
     appelSync('sync_voyage', { p_token: sync.token, p_patch: entreesSync() })
       .then(function (rep) {
-        if (rep && rep.ok) appliquerSync(rep.donnees);
+        if (rep && rep.ok) { sync.pousse = debutEnvoi; appliquerSync(rep.donnees); }
         else if (rep && rep.erreur === 'session') { deconnecter(); toast('Session expirée : reconnectez-vous'); ouvrirConnexion(); }
         else if (rep && rep.erreur === 'pin') { sync.aChanger = true; sauverSync(); ouvrirConnexion(); }
       })
@@ -2737,6 +2816,7 @@
   }
 
   function apresSauvegarde() {
+    if (!sync || !precedent) return;
     marquerModifs();
     if (!sync.token) return;
     clearTimeout(minuterieSync);
@@ -2789,7 +2869,7 @@
       if (!/^[0-9]{4}$/.test(pin)) { rendreConnexion('Le PIN contient 4 chiffres.', nom); return; }
       appelSync('voyage_connexion', { p_nom: nom, p_pin: pin }).then(function (r) {
         if (r && r.ok) {
-          sync.token = r.token; sync.nom = r.nom; sync.aChanger = !!r.doit_changer;
+          sync.token = r.token; sync.nom = r.nom; sync.aChanger = !!r.doit_changer; sync.pousse = -1;
           sauverSync();
           if (sync.aChanger) { rendreConnexion(); return; }
           fermerConnexion(); toast('Synchronisation activée ✓'); if (donnees) rendrePlus(); synchroniser();
@@ -2812,7 +2892,10 @@
   }
 
   function demarrerSync() {
-    precedent = aplatir();
+    var snap = null;
+    try { snap = JSON.parse(localStorage.getItem(CLE_SNAP)); } catch (e) { /* ignoré */ }
+    precedent = snap && typeof snap === 'object' ? snap : empreintes(aplatir());
+    marquerModifs(); // repère aussi ce qui a changé hors de l'appli (restauration d'une sauvegarde)
     // Pas connecté, ou PIN encore à changer : on propose la fenêtre de connexion (« Plus tard » la ferme)
     if (!sync.token || sync.aChanger) setTimeout(function () { if (!connexionIgnoree) ouvrirConnexion(); }, 700);
     synchroniser();
