@@ -593,21 +593,25 @@
     if (meteoOuverte) chargerMeteo(e, majMeteoFiche);
 
     if (acts.length) {
-      html += '<h3>Activités</h3>' + (modeProches ? '' : '<p class="petit doux" style="margin:-4px 0 4px">Cochez ce que vous voulez faire : les dates et le budget suivent.</p>') +
+      html += '<h3>Activités</h3>' + (modeProches ? '' : '<p class="petit doux" style="margin:-4px 0 4px">Cochez ce que vous retenez : une activité d\'un jour ajoute un jour et décale la suite du voyage. Touchez une activité pour voir sa description.</p>') +
         '<div class="activites">' + acts.map(function (a) {
-        var ch = activiteChoisie(a);
-        return '<label class="case' + (ch ? '' : ' act-non') + '"><input type="checkbox" data-act="' + esc(a.id) + '"' + (ch ? ' checked' : '') + (modeProches ? ' disabled' : '') + '>' +
-          '<span class="case-corps"><span class="ligne entre"><span class="nom">' + esc(a.nom) + '</span>' +
-          '<span class="badge ' + esc(a.statut) + '">' + esc(STATUTS[a.statut] || a.statut) + '</span></span>' +
-          '<span class="desc"><b>' + (a.jours ? '+' + jours(a.jours) : (a.avec && nomActivite(a.avec) ? 'Dans la journée, avec « ' + esc(nomActivite(a.avec)) + ' »' : 'Dans la journée')) + (a.cout ? ' · ' + fourchette(a.cout) : '') + '</b>' +
-          (a.description ? ' · ' + esc(a.description) : '') + '</span></span></label>';
-      }).join('') + '</div>';
+          var ch = activiteChoisie(a), ko = 'act|' + a.id;
+          return '<details class="act' + (ch ? '' : ' act-non') + '" data-ouvert="' + esc(ko) + '"' + (ouverts[ko] ? ' open' : '') + '><summary>' +
+            '<input type="checkbox" data-act="' + esc(a.id) + '"' + (ch ? ' checked' : '') + (modeProches ? ' disabled' : '') + ' aria-label="Retenir ' + esc(a.nom) + '">' +
+            '<span class="nom">' + esc(a.nom) + '</span><span class="badge ' + esc(a.statut) + '">' + esc(STATUTS[a.statut] || a.statut) + '</span></summary>' +
+            '<div class="act-corps"><p class="desc"><b>' + (a.jours ? '+' + jours(a.jours) : (a.avec && nomActivite(a.avec) ? 'Dans la journée, avec « ' + esc(nomActivite(a.avec)) + ' »' : 'Dans la journée')) + (a.cout ? ' · ' + fourchette(a.cout) : '') + '</b>' +
+            (a.description ? ' · ' + esc(a.description) : '') + '</p>' +
+            (a.perso && !modeProches ? '<button type="button" class="bouton" data-ap-suppr="' + esc(a.id) + '">Supprimer cette activité</button>' : '') + '</div></details>';
+        }).join('') + '</div>';
     }
+    if (!modeProches) html += formulaireActivite(e);
+    if (!modeProches) html += blocProgramme(x);
     if (resas.length) {
       html += '<h3>Réservations</h3>' + resas.map(carteResa).join('');
     }
     if (!modeProches) {
       html += blocFixe(x);
+      html += formulaireEtape(e);
       if (e.id !== 'sud-lipez') html += formulaireHeb(e);
       html += '<h3><label for="note-etape">Mes notes</label></h3>' +
         '<textarea class="note-etape" id="note-etape" data-note="' + esc(e.id) + '" rows="3" placeholder="Adresses, bons plans, choses à ne pas oublier…">' + esc(notesPerso[e.id] || '') + '</textarea>' +
@@ -2356,9 +2360,17 @@
 
   function evenements() {
     document.addEventListener('click', function (ev) {
-      var c = ev.target.closest('[data-fiche],[data-fermer],[data-carte],[data-moins],[data-plus],[data-marge-moins],[data-marge-plus],[data-copier],[data-filtre],[data-section],[data-sync],[data-aller-section],#plan-copier,#plan-reset,#bouton-activites,#bouton-ensemble,#bouton-hors-ligne,#bouton-position,#afaire-masquer,#partager,#agenda,#sauvegarder,#taux-maj,#depenses-copier,#journal-copier,#bagages-vider,[data-devise],[data-suppr-depense],[data-suppr-bagage],[data-journal-modifier],[data-journal-supprimer],[data-qui],[data-filtre-qui],[data-decision],[data-scenario-charger],[data-scenario-supprimer],[data-suppr-urgence],[data-pays-ouvrir],[data-devise-ouvrir],#scenario-enregistrer,#decisions-copier,[data-recaler],[data-fixer],[data-defixer],#hl-carte,#hl-meteo,#lien-proches');
+      var c = ev.target.closest('[data-fiche],[data-fermer],[data-carte],[data-moins],[data-plus],[data-marge-moins],[data-marge-plus],[data-copier],[data-filtre],[data-section],[data-sync],[data-pg-haut],[data-pg-bas],[data-ap-ajouter],[data-ap-suppr],[data-ee-reset],[data-aller-section],#plan-copier,#plan-reset,#bouton-activites,#bouton-ensemble,#bouton-hors-ligne,#bouton-position,#afaire-masquer,#partager,#agenda,#sauvegarder,#taux-maj,#depenses-copier,#journal-copier,#bagages-vider,[data-devise],[data-suppr-depense],[data-suppr-bagage],[data-journal-modifier],[data-journal-supprimer],[data-qui],[data-filtre-qui],[data-decision],[data-scenario-charger],[data-scenario-supprimer],[data-suppr-urgence],[data-pays-ouvrir],[data-devise-ouvrir],#scenario-enregistrer,#decisions-copier,[data-recaler],[data-fixer],[data-defixer],#hl-carte,#hl-meteo,#lien-proches');
       if (!c) return;
       if (c.hasAttribute('data-sync')) { actionSync(c.getAttribute('data-sync'), c); return; }
+      if (c.hasAttribute('data-pg-haut') || c.hasAttribute('data-pg-bas')) {
+        var haut = c.hasAttribute('data-pg-haut'), kc = c.getAttribute(haut ? 'data-pg-haut' : 'data-pg-bas'), rc = trouverActivite(kc);
+        if (rc) { deplacerDansJour(rc.e, rc.a, haut ? -1 : 1); rafraichir(); refocus('[data-pg-' + (haut ? 'haut' : 'bas') + '="' + kc + '"]'); }
+        return;
+      }
+      if (c.hasAttribute('data-ap-ajouter')) { ajouterActivite(c.getAttribute('data-ap-ajouter')); return; }
+      if (c.hasAttribute('data-ap-suppr')) { supprimerActivite(c.getAttribute('data-ap-suppr')); return; }
+      if (c.hasAttribute('data-ee-reset')) { delete etapesEdit[c.getAttribute('data-ee-reset')]; ecrire(CLES4.edit, etapesEdit); injecter(); rafraichir(); toast('Texte d\'origine rétabli'); return; }
       if (c.hasAttribute('data-recaler')) { recaler(c.getAttribute('data-recaler')); return; }
       if (c.hasAttribute('data-fixer')) {
         fixes[c.getAttribute('data-fixer')] = { date: c.getAttribute('data-date'), motif: '' };
@@ -2448,7 +2460,9 @@
         var eid = c.getAttribute('data-moins') || c.getAttribute('data-plus');
         var et = donnees.etapes.filter(function (x) { return x.id === eid; })[0];
         var v = joursBase(et) + (c.hasAttribute('data-plus') ? 1 : -1);
-        plan.jours[eid] = Math.max(0, Math.min(60, v));
+        var vNouv = Math.max(0, Math.min(60, v));
+        if (vNouv < joursBase(et)) { retirerUnJour(et, joursTotal(et), 0); ecrire(CLES4.prog, prog); }
+        plan.jours[eid] = vNouv;
         sauverPlan(); rafraichir();
         refocus('[data-' + (c.hasAttribute('data-plus') ? 'plus' : 'moins') + '="' + eid + '"]');
       }
@@ -2517,10 +2531,15 @@
 
     document.addEventListener('change', function (ev) {
       var t = ev.target;
-      if (t.id === 'plan-debut' && t.value) { plan.debut = t.value; sauverPlan(); rafraichir(); }
+      if (t.hasAttribute && t.hasAttribute('data-pg-jour')) {
+        var kj = t.getAttribute('data-pg-jour'), rj = trouverActivite(kj);
+        if (rj) { placerActivite(rj.e, rj.a, parseInt(t.value, 10) || 0); rafraichir(); refocus('[data-pg-jour="' + kj + '"]'); }
+      }
+      else if (t.hasAttribute && t.hasAttribute('data-ee')) { modifierEtape(t.getAttribute('data-ee-id'), t.getAttribute('data-ee'), t.value); }
+      else if (t.id === 'plan-debut' && t.value) { plan.debut = t.value; sauverPlan(); rafraichir(); }
       else if (t.hasAttribute && t.hasAttribute('data-act')) {
-        plan.activites[t.getAttribute('data-act')] = t.checked;
-        sauverPlan(); rafraichir();
+        choisirActivite(t.getAttribute('data-act'), t.checked);
+        rafraichir();
         refocus('[data-act="' + t.getAttribute('data-act') + '"]');
       }
       else if (t.id === 'journal-date' && t.value) { dateJournal = t.value; rendreJournal(); refocus('#journal-date'); }
@@ -2656,6 +2675,239 @@
     reseau();
   }
 
+  /* ---------- Programme jour par jour, activités ajoutées, étapes modifiées ----------
+     La durée d'une étape est un nombre de jours fixe (J1, J2, J3…). Chaque activité se place dans un jour
+     et s'ordonne dans la journée. Tout se synchronise entre les téléphones. */
+  var CLES4 = { prog: 'voyage-programme-v1', perso: 'voyage-activites-ajoutees-v1', edit: 'voyage-etapes-modifiees-v1' };
+  var prog = lire(CLES4.prog, {});             // « étape|activité » -> [jour, ordre] ; jour 0 = volontairement non placée
+  var activitesPerso = lire(CLES4.perso, []);  // activités ajoutées dans l'appli : { id, etape, nom, jours, cout, statut }
+  var etapesEdit = lire(CLES4.edit, {});       // étape -> { nom, notes } modifiés dans l'appli
+
+  // Applique les activités ajoutées et les textes modifiés sur les données du voyage
+  function injecter() {
+    if (!donnees) return;
+    donnees.etapes.forEach(function (e) {
+      if (!e._orig) e._orig = { nom: e.nom, notes: e.notes, activites: e.activites || [] };
+      var ed = etapesEdit[e.id] || {};
+      e.nom = ed.nom || e._orig.nom;
+      e.notes = typeof ed.notes === 'string' ? ed.notes : e._orig.notes;
+      e.activites = e._orig.activites.concat(activitesPerso.filter(function (p) { return p.etape === e.id; }).map(function (p) {
+        return { id: p.id, nom: p.nom, jours: p.jours || 0, cout: p.cout || null, statut: p.statut || 'prevu', description: p.description || '', perso: true };
+      }));
+    });
+  }
+
+  function clePg(e, a) { return e.id + '|' + a.id; }
+  // Place d'une activité : [jour, ordre] ou null si elle n'est pas placée
+  function placement(e, a, idx) {
+    var p = prog[clePg(e, a)];
+    if (p) return p[0] > 0 ? p : null;
+    if (a.jour) return [a.jour, 100 + idx];
+    return null;
+  }
+  // Jours de l'étape (tableaux d'activités dans l'ordre) + activités pas encore placées
+  function programme(e, D) {
+    var jr = [], libres = [], i;
+    for (i = 0; i < D; i++) jr.push([]);
+    (e.activites || []).forEach(function (a, idx) {
+      var p = placement(e, a, idx);
+      if (p && p[0] >= 1 && p[0] <= D) jr[p[0] - 1].push({ a: a, o: p[1], idx: idx }); else libres.push(a);
+    });
+    jr = jr.map(function (l) { return l.sort(function (x, y) { return x.o - y.o || x.idx - y.idx; }).map(function (z) { return z.a; }); });
+    return { jours: jr, libres: libres };
+  }
+  function renumeroter(e, jour, liste) {
+    liste.forEach(function (a, n) { prog[clePg(e, a)] = [jour, n + 1]; });
+  }
+  function trouverActivite(cle) {
+    var i = cle.indexOf('|'), e = donnees.etapes.filter(function (y) { return y.id === cle.slice(0, i); })[0];
+    var a = e && (e.activites || []).filter(function (y) { return y.id === cle.slice(i + 1); })[0];
+    return a ? { e: e, a: a } : null;
+  }
+  /* Volets ouverts dans la fiche (activités, jours) : ils restent ouverts quand l'écran se redessine */
+  var ouverts = {};
+  document.addEventListener('toggle', function (ev) {
+    var k = ev.target && ev.target.getAttribute && ev.target.getAttribute('data-ouvert');
+    if (k) { if (ev.target.open) ouverts[k] = true; else delete ouverts[k]; }
+  }, true);
+
+  /* Durée d'une étape = jours de base + jours des activités cochées */
+  function joursTotal(e) {
+    return joursBase(e) + (e.activites || []).filter(activiteChoisie).reduce(function (s, a) { return s + (a.jours || 0); }, 0);
+  }
+  function indexAct(e, a) { return (e.activites || []).indexOf(a); }
+  function activiteParId(id) {
+    for (var i = 0; i < donnees.etapes.length; i++) {
+      var e = donnees.etapes[i], a = (e.activites || []).filter(function (y) { return y.id === id; })[0];
+      if (a) return { e: e, a: a };
+    }
+    return null;
+  }
+  // Décale les jours du programme à partir du jour « depuis » (delta = +1 : un jour s'insère, −1 : un jour disparaît)
+  function decalerJours(e, depuis, delta) {
+    (e.activites || []).forEach(function (a, idx) {
+      var p = placement(e, a, idx);
+      if (p && p[0] >= depuis) prog[clePg(e, a)] = [p[0] + delta, p[1]];
+    });
+  }
+  // Un jour de moins : on supprime un jour vide (celui voulu, sinon le dernier jour vide) et la suite remonte
+  function retirerUnJour(e, Dancien, prefere) {
+    var P = programme(e, Dancien), cible = 0, i;
+    if (prefere >= 1 && prefere <= Dancien && !P.jours[prefere - 1].length) cible = prefere;
+    else for (i = Dancien; i >= 1; i--) if (!P.jours[i - 1].length) { cible = i; break; }
+    if (cible) decalerJours(e, cible + 1, -1);
+  }
+  // Une activité qu'on décoche ou supprime : elle quitte son jour, et ce jour disparaît s'il se vide
+  function deretenir(e, a) {
+    if ((a.jours || 0) < 1 || !activiteChoisie(a)) return;
+    var Dold = joursTotal(e), p = placement(e, a, indexAct(e, a)), n;
+    prog[clePg(e, a)] = [0, 0];
+    for (n = 0; n < a.jours; n++) retirerUnJour(e, Dold - n, p ? p[0] : 0);
+  }
+  // Une activité qu'on coche ou qu'on ajoute va à la fin : dans le jour que son ajout vient de créer
+  function placerFin(e, a) {
+    var D = joursTotal(e), jour = D, P;
+    if (D < 1) return;
+    if (!(a.jours >= 1) && a.avec) {
+      var pa = (e.activites || []).filter(function (b) { return b.id === a.avec; })[0], pp = pa && placement(e, pa, indexAct(e, pa));
+      if (pp && pp[0] <= D) jour = pp[0];
+    }
+    P = programme(e, D);
+    P.jours[jour - 1].push(a);
+    renumeroter(e, jour, P.jours[jour - 1]);
+  }
+  function choisirActivite(id, choisie) {
+    var r = activiteParId(id);
+    if (!r) { plan.activites[id] = choisie; sauverPlan(); return; }
+    var e = r.e, a = r.a, avant = activiteChoisie(a);
+    if (choisie && !avant) {
+      plan.activites[id] = true;
+      if (!placement(e, a, indexAct(e, a))) placerFin(e, a);
+    } else if (!choisie && avant) {
+      deretenir(e, a);
+      plan.activites[id] = false;
+    } else plan.activites[id] = choisie;
+    ecrire(CLES4.prog, prog);
+    sauverPlan();
+  }
+  function placerActivite(e, a, jour) {
+    var Dold = joursTotal(e), avant = activiteChoisie(a), P = programme(e, Dold), l2;
+    P.jours.forEach(function (l, n) {
+      var k = l.indexOf(a);
+      if (k >= 0) { l.splice(k, 1); renumeroter(e, n + 1, l); }
+    });
+    prog[clePg(e, a)] = [0, 0];
+    if (jour > 0 && jour <= Dold) {
+      if (!avant) {
+        plan.activites[a.id] = true;
+        if ((a.jours || 0) >= 1) decalerJours(e, jour, a.jours); // l'activité s'insère : les jours suivants reculent
+      }
+      l2 = programme(e, joursTotal(e)).jours[jour - 1];
+      l2.push(a); renumeroter(e, jour, l2);
+      if (!avant) sauverPlan();
+    }
+    ecrire(CLES4.prog, prog);
+  }
+  function deplacerDansJour(e, a, sens) {
+    var P = programme(e, joursTotal(e));
+    P.jours.forEach(function (l, n) {
+      var k = l.indexOf(a), k2 = k + sens;
+      if (k < 0 || k2 < 0 || k2 >= l.length) return;
+      l[k] = l[k2]; l[k2] = a;
+      renumeroter(e, n + 1, l);
+    });
+    ecrire(CLES4.prog, prog);
+  }
+
+  function ligneProg(e, a, D, placee, premier, dernier) {
+    var cle = clePg(e, a), ch = activiteChoisie(a), j = 0;
+    var p = placement(e, a, indexAct(e, a));
+    if (p) j = p[0];
+    var opts = '<option value="0"' + (j ? '' : ' selected') + '>Non placée</option>';
+    for (var n = 1; n <= D; n++) opts += '<option value="' + n + '"' + (n === j ? ' selected' : '') + '>J' + n + '</option>';
+    return '<div class="ligne-prog' + (ch ? '' : ' act-non') + '"><span class="nom-prog">' + esc(a.nom) +
+      (ch ? '' : ' <span class="badge ' + esc(a.statut) + '">' + esc(STATUTS[a.statut] || a.statut) + '</span>') + '</span>' +
+      '<span class="actions-prog">' +
+      (placee ? '<button type="button" data-pg-haut="' + esc(cle) + '"' + (premier ? ' disabled' : '') + ' aria-label="Monter ' + esc(a.nom) + '">▲</button>' +
+        '<button type="button" data-pg-bas="' + esc(cle) + '"' + (dernier ? ' disabled' : '') + ' aria-label="Descendre ' + esc(a.nom) + '">▼</button>' : '') +
+      '<select data-pg-jour="' + esc(cle) + '" aria-label="Jour de ' + esc(a.nom) + '">' + opts + '</select></span></div>';
+  }
+
+  function blocProgramme(x) {
+    var e = x.etape, D = x.total, P = programme(e, D), base = joursBase(e), html;
+    html = '<h3>Programme jour par jour</h3>' +
+      '<div class="base" style="margin:0 0 6px"><span class="petit">Jours de base</span><span class="compteur">' +
+      '<button type="button" data-moins="' + esc(e.id) + '" aria-label="Un jour de base en moins à ' + esc(e.nom) + '">−</button>' +
+      '<output aria-live="polite">' + base + '</output>' +
+      '<button type="button" data-plus="' + esc(e.id) + '" aria-label="Un jour de base en plus à ' + esc(e.nom) + '">+</button></span></div>' +
+      '<p class="petit doux" style="margin:0 0 8px"><b>' + jours(D) + ' à ' + esc(e.nom) + '</b> : ' + base + ' de base + ' + (D - base) + ' pour les activités cochées. ' +
+      'Cocher une activité d\'un jour ajoute un jour et décale la suite du voyage. Touchez un jour pour voir son contenu.</p>';
+    P.jours.forEach(function (l, n) {
+      var ko = 'jour|' + e.id + '|' + (n + 1);
+      html += '<details class="jour-prog" data-ouvert="' + esc(ko) + '"' + (ouverts[ko] ? ' open' : '') + '><summary><b>J' + (n + 1) + '</b>' +
+        '<span class="petit doux">' + esc(dJour(x.arrivee + n * JOUR)) + '</span>' +
+        '<span class="petit doux nb-jour">' + (l.length ? pluriel(l.length, 'activité') : 'libre') + '</span></summary>' +
+        (l.length ? l.map(function (a, k) { return ligneProg(e, a, D, true, k === 0, k === l.length - 1); }).join('') : '<p class="petit doux vide-prog">Jour libre : placez une activité ici avec son menu « Jour ».</p>') + '</details>';
+    });
+    if (P.libres.length) {
+      var kl = 'jour|' + e.id + '|libres';
+      html += '<details class="jour-prog libres" data-ouvert="' + esc(kl) + '"' + (ouverts[kl] ? ' open' : '') + '><summary><b>À placer</b>' +
+        '<span class="petit doux">pas encore dans un jour</span><span class="petit doux nb-jour">' + P.libres.length + '</span></summary>' +
+        P.libres.map(function (a) { return ligneProg(e, a, D, false, true, true); }).join('') + '</details>';
+    }
+    return html;
+  }
+
+  function formulaireActivite(e) {
+    return '<details class="plus-info"><summary>➕ Ajouter une activité</summary>' +
+      '<label class="champ" style="margin-top:8px">Nom<input type="text" id="ap-nom" maxlength="60" autocomplete="off" placeholder="Restaurant, balade, visite…"></label>' +
+      '<div class="rangee" style="margin-top:8px"><label class="champ" style="flex:1">Durée<select id="ap-jours"><option value="1">1 jour</option><option value="0">Dans la journée</option><option value="2">2 jours</option></select></label>' +
+      '<label class="champ" style="flex:1">Coût par personne (€)<input type="text" inputmode="decimal" id="ap-cout" autocomplete="off" placeholder="0"></label></div>' +
+      '<div class="boutons"><button type="button" class="bouton plein" data-ap-ajouter="' + esc(e.id) + '">Ajouter à ' + esc(e.nom) + '</button></div></details>';
+  }
+  function formulaireEtape(e) {
+    var ed = etapesEdit[e.id] || {};
+    return '<details class="plus-info"><summary>✏️ Modifier l\'étape</summary>' +
+      '<label class="champ" style="margin-top:8px">Nom<input type="text" data-ee="nom" data-ee-id="' + esc(e.id) + '" value="' + esc(e.nom) + '" maxlength="60" autocomplete="off"></label>' +
+      '<label class="champ" style="margin-top:8px">Notes<textarea data-ee="notes" data-ee-id="' + esc(e.id) + '" rows="4">' + esc(e.notes || '') + '</textarea></label>' +
+      '<p class="petit doux" style="margin:4px 0 0">La durée se règle plus haut, et le jour de rab dans « Jours de rab ».</p>' +
+      (ed.nom || typeof ed.notes === 'string' ? '<div class="boutons"><button type="button" class="bouton" data-ee-reset="' + esc(e.id) + '">Rétablir le texte d\'origine</button></div>' : '') + '</details>';
+  }
+  function ajouterActivite(eid) {
+    var nom = ($('#ap-nom').value || '').trim().slice(0, 60);
+    if (!nom) { toast('Donnez un nom à l\'activité'); $('#ap-nom').focus(); return; }
+    var c = nombre($('#ap-cout').value), j = parseInt($('#ap-jours').value, 10) || 0, id = 'ap-' + Date.now();
+    activitesPerso.push({ id: id, etape: eid, nom: nom, jours: j, cout: c && c > 0 ? [c, c] : null, statut: 'prevu' });
+    ecrire(CLES4.perso, activitesPerso);
+    injecter();
+    var r = activiteParId(id);
+    if (r) placerFin(r.e, r.a);
+    ecrire(CLES4.prog, prog);
+    rafraichir();
+    toast(j >= 1 ? 'Activité ajoutée : +' + jours(j) + ', la suite du voyage est décalée' : 'Activité ajoutée ✓');
+  }
+  function supprimerActivite(id) {
+    var i = -1; activitesPerso.forEach(function (p, n) { if (p.id === id) i = n; });
+    if (i < 0) return;
+    if (!confirm('Supprimer « ' + activitesPerso[i].nom + ' » ?')) return;
+    var eid = activitesPerso[i].etape, r = activiteParId(id);
+    if (r) deretenir(r.e, r.a);
+    activitesPerso.splice(i, 1);
+    delete plan.activites[id]; delete prog[eid + '|' + id];
+    ecrire(CLES4.perso, activitesPerso); ecrire(CLES4.prog, prog); sauverPlan();
+    injecter(); rafraichir();
+  }
+    function modifierEtape(eid, champ, valeur) {
+    var e = donnees.etapes.filter(function (y) { return y.id === eid; })[0];
+    if (!e) return;
+    var ed = etapesEdit[eid] || (etapesEdit[eid] = {});
+    valeur = champ === 'nom' ? valeur.trim().slice(0, 60) : valeur.slice(0, 2000);
+    if (valeur === (e._orig ? e._orig[champ] : e[champ]) || (champ === 'nom' && !valeur)) delete ed[champ]; else ed[champ] = valeur;
+    if (!Object.keys(ed).length) delete etapesEdit[eid];
+    ecrire(CLES4.edit, etapesEdit);
+    injecter(); rafraichir();
+  }
+
   /* ---------- Synchronisation entre téléphones (Supabase) ----------
      Chaque réglage (date de départ, jours, activités, marges, cases cochées) est une entrée
      { v: valeur, t: heure de modification }. Pour chaque entrée, la modification la plus récente gagne.
@@ -2718,6 +2970,9 @@
   var MAGASINS = [
     seul('debut', function () { return plan.debut; }, function (v) { plan.debut = v || null; brut(CLE_PLAN, plan); }),
     dico('j', function () { return plan.jours; }, CLE_PLAN, function () { return plan; }),
+    dico('pg', function () { return prog; }, CLES4.prog, function () { return prog; }),
+    liste('ap', function () { return activitesPerso; }, CLES4.perso),
+    dico('ee', function () { return etapesEdit; }, CLES4.edit, function () { return etapesEdit; }),
     dico('a', function () { return plan.activites; }, CLE_PLAN, function () { return plan; }),
     dico('m', function () { return plan.marges; }, CLE_PLAN, function () { return plan; }),
     dico('f', function () { return faits; }, CLE_FAIT, function () { return faits; }),
@@ -2796,6 +3051,7 @@
       sync.ts[k] = r.t;
     });
     Object.keys(touches).forEach(function (p) { touches[p].sauver(); });
+    if (change && donnees) injecter();
     precedent = empreintes(aplatir());
     sauverSync(); sauverSnap();
     if (change && donnees) rendreApresSync();
@@ -2930,6 +3186,7 @@
       .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
       .then(function (d) {
         donnees = d;
+        injecter();
         if (navigator.onLine && !modeProches) ecrire(CLES3.verif, Date.now());
         $('#titre-voyage').textContent = d.voyage.titre;
         afficherVue();

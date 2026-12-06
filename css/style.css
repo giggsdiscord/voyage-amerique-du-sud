@@ -589,3 +589,34 @@ i.point-resa { width: 8px !important; height: 8px !important; border-radius: 50%
 .msg-erreur { margin: 8px 0 0; padding: 8px 10px; border-radius: 10px; background: var(--alerte-fond); color: var(--alerte); font-weight: 700; font-size: .9rem; }
 .boutons-form { gap: 12px; margin-top: 14px; justify-content: space-between; }
 .bouton-lien { background: none; border: 0; padding: 8px 4px; color: var(--primaire); font-weight: 700; text-decoration: underline; cursor: pointer; }
+
+/* ---------- Programme jour par jour ---------- */
+.jour-prog { margin: 8px 0; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--trait); background: var(--surface); }
+.jour-prog.libres { border-style: dashed; background: var(--surface-2); }
+.jour-tete { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 4px; }
+.ligne-prog { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid var(--trait); }
+.jour-tete + .ligne-prog { border-top: 0; }
+.nom-prog { flex: 1; min-width: 0; font-weight: 700; font-size: .92rem; }
+.actions-prog { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.actions-prog button { width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--trait); background: var(--surface-2); font-size: .8rem; cursor: pointer; }
+.actions-prog button:disabled { opacity: .35; cursor: default; }
+.actions-prog select { min-height: 36px; border-radius: 10px; border: 1px solid var(--trait); background: var(--surface); padding: 0 6px; }
+.vide-prog { margin: 2px 0; }
+.alerte-prog { padding: 8px 10px; border-radius: 10px; background: var(--option-fond); color: var(--option); font-weight: 700; }
+.case + .suppr { margin-left: auto; }
+
+/* Fiche : activités et jours repliés (titre seul), contenu au toucher */
+.act { border-top: 1px solid var(--trait); }
+.act:first-child { border-top: 0; }
+.act > summary, .jour-prog > summary { list-style: none; cursor: pointer; }
+.act > summary::-webkit-details-marker, .jour-prog > summary::-webkit-details-marker { display: none; }
+.act > summary { display: flex; align-items: center; gap: 10px; padding: 10px 0; }
+.act > summary input { width: 22px; height: 22px; margin: 0; flex: none; accent-color: var(--primaire); }
+.act > summary .nom { flex: 1; min-width: 0; font-weight: 700; }
+.act > summary::after, .jour-prog > summary::after { content: '›'; font-weight: 800; color: var(--doux); transition: transform .15s; margin-left: 4px; }
+.act[open] > summary::after, .jour-prog[open] > summary::after { transform: rotate(90deg); }
+.act-corps { padding: 0 0 10px 32px; }
+.act-corps .desc { margin: 0 0 8px; }
+.jour-prog > summary { display: flex; align-items: baseline; gap: 10px; }
+.jour-prog > summary .nb-jour { margin-left: auto; }
+.jour-prog[open] > summary { margin-bottom: 4px; }
