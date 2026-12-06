@@ -114,6 +114,9 @@
     var p = donnees.pays.filter(function (x) { return x.id === pid; })[0];
     return (p && p.marge) || 0;
   }
+  /* Jours de rab propres à une étape (après son départ), rangés dans plan.marges sous « rab-<étape> » : ils se synchronisent avec le reste. */
+  function cleRab(eid) { return 'rab-' + eid; }
+  function rabEtape(eid) { var v = plan.marges[cleRab(eid)]; return typeof v === 'number' ? v : 0; }
 
   /* Calcule les dates de chaque étape, à la suite, depuis la date de départ.
      La dernière étape d'une section porte la marge de cette section (champs marge et finMarge). */
@@ -125,9 +128,13 @@
       var total = joursBase(e) + acts.reduce(function (s, a) { return s + (a.jours || 0); }, 0);
       var r = { etape: e, num: i + 1, arrivee: cur, depart: cur + total * JOUR, total: total, activites: acts };
       cur = r.depart;
-      var suiv = donnees.etapes[i + 1];
-      if (!suiv || suiv.pays !== e.pays) {
-        r.marge = margePays(e.pays);
+      var suiv = donnees.etapes[i + 1], finSection = !suiv || suiv.pays !== e.pays;
+      // marge = rab de l'étape + (à la dernière étape d'une section) rab de la section
+      r.rab = rabEtape(e.id);
+      r.finSection = finSection;
+      r.margeSection = finSection ? margePays(e.pays) : 0;
+      if (r.rab || finSection) {
+        r.marge = r.rab + r.margeSection;
         r.finMarge = cur + r.marge * JOUR;
         cur = r.finMarge;
       }
@@ -428,6 +435,14 @@
       (b.prevus ? '<div class="jauge' + (depasse ? ' depasse' : '') + '"><span style="width:' + pct + '%"></span></div>' : '') + '</div>';
   }
 
+  /* D'où viennent les jours de rab après une étape : ceux de l'étape et/ou ceux de fin de section */
+  function detailMarge(x) {
+    var nom = paysDe(x.etape.pays).nom;
+    if (x.rab && x.margeSection) return jours(x.rab) + ' pour ' + x.etape.nom + ' + ' + jours(x.margeSection) + ' de fin de section ' + nom;
+    if (x.rab) return 'Rab de ' + x.etape.nom + ' · météo, repos, imprévus';
+    return 'Rab de fin de section ' + nom + ' · météo, repos, imprévus';
+  }
+
   /* ---------- Étapes ---------- */
   function rendreEtapes() {
     var cal = calendrier();
@@ -471,8 +486,8 @@
           (maNote ? '<p class="petit note-apercu">🗒️ ' + esc(maNote.length > 90 ? maNote.slice(0, 90) + '…' : maNote) + '</p>' : '') +
           '</span><span class="chevron" aria-hidden="true">›</span></button>';
         if (x.marge) {
-          html += '<div class="marge-ligne">⏳ <b>' + jours(x.marge) + ' de marge</b> · ' + esc(dJour(x.depart)) + ' → ' + esc(dJour(x.finMarge)) +
-            '<br><span class="doux">Météo, repos, imprévus</span></div>';
+          html += '<div class="marge-ligne">⏳ <b>' + jours(x.marge) + ' de rab</b> · ' + esc(dJour(x.depart)) + ' → ' + esc(dJour(x.finMarge)) +
+            '<br><span class="doux">' + esc(detailMarge(x)) + '</span></div>';
         }
         html += '</div>';
       });
@@ -536,7 +551,18 @@
   }
 
   /* ---------- Fiche d'une étape ---------- */
-  var ficheOuverte = null;
+  var ficheOuverte = null, ongletFiche = 'programme';
+  function choisirOngletFiche(o, focus) {
+    var d = $('#fiche');
+    ongletFiche = o;
+    d.querySelectorAll('[data-onglet-fiche]').forEach(function (b) {
+      var oui = b.getAttribute('data-onglet-fiche') === o;
+      b.setAttribute('aria-selected', String(oui)); b.tabIndex = oui ? 0 : -1;
+      if (oui && focus) b.focus();
+    });
+    d.querySelectorAll('[data-panneau]').forEach(function (p) { p.hidden = p.getAttribute('data-panneau') !== o; });
+    d.scrollTop = 0;
+  }
   var ORDRE_STATUT = { prevu: 0, option: 1, suggestion: 2 };
   function ouvrirFiche(id, garderPosition) {
     var cal = calendrier();
@@ -544,40 +570,54 @@
     if (!x) return;
     var e = x.etape, p = paysDe(e.pays), h = e.hebergement;
     var resas = reservationsTriees().filter(function (r) { return r.etape === id; });
-    // Ordre fixe (prévu, option, suggestion) : les lignes ne bougent pas quand on coche
-    var acts = (e.activites || []).slice().sort(function (a, b) { return (ORDRE_STATUT[a.statut] || 0) - (ORDRE_STATUT[b.statut] || 0); });
-    // Une activité marquée "avec" se range juste après celle avec laquelle elle se fait dans la même journée
-    acts.filter(function (a) { return a.avec; }).forEach(function (a) {
-      var i = acts.indexOf(a), j;
-      acts.splice(i, 1);
-      j = -1; acts.forEach(function (b, n) { if (b.id === a.avec) j = n; });
-      acts.splice(j >= 0 ? j + 1 : i, 0, a);
-    });
-    function nomActivite(id) { var r = (e.activites || []).filter(function (b) { return b.id === id; })[0]; return r ? r.nom : ''; }
+    var onglets = [['programme', 'Programme'], ['infos', 'Infos']];
+    if (!modeProches) onglets.push(['organiser', 'Organiser']);
+    if (!onglets.some(function (o) { return o[0] === ongletFiche; })) ongletFiche = 'programme';
 
-    var html = '<div class="fiche-poignee" aria-hidden="true"></div>' +
+    // En-tête fixe : étape, dates, et les onglets de la fiche
+    var html = '<div class="fiche-haut"><div class="fiche-poignee" aria-hidden="true"></div>' +
       '<div class="fiche-tete"><span class="num" style="background:' + esc(p.couleur) + '">' + x.num + '</span>' +
-      '<div><p class="surtitre">' + drapeau(p) + ' ' + esc(p.nom) + '</p><h2 id="fiche-titre">' + esc(e.nom) + '</h2></div>' +
+      '<div class="fiche-titres"><p class="surtitre">' + drapeau(p) + ' ' + esc(p.nom) + '</p><h2 id="fiche-titre">' + esc(e.nom) + '</h2>' +
+      '<p class="fiche-dates">' + esc(dJour(x.arrivee)) + ' → ' + esc(dJour(x.depart)) + ' · <b>' + jours(x.total) + '</b>' +
+      (x.marge ? ' <span class="badge rab">+' + jours(x.marge) + ' de rab</span>' : '') + '</p></div>' +
       '<button class="fermer" data-fermer aria-label="Fermer">×</button></div>' +
-      '<div class="infos">' +
-      '<div class="info"><b>Dates</b>' + esc(dJour(x.arrivee)) + ' → ' + esc(dJour(x.depart)) + '</div>' +
-      '<div class="info"><b>Durée</b>' + jours(x.total) + '</div>' +
+      '<div class="onglets-fiche" role="tablist" aria-label="Parties de la fiche">' + onglets.map(function (o) {
+        var oui = o[0] === ongletFiche;
+        return '<button type="button" role="tab" id="of-' + o[0] + '" aria-controls="pf-' + o[0] + '" data-onglet-fiche="' + o[0] + '" aria-selected="' + oui + '"' + (oui ? '' : ' tabindex="-1"') + '>' + o[1] + '</button>';
+      }).join('') + '</div></div>';
+
+    function panneau(o, contenu) {
+      return '<div class="panneau-fiche" role="tabpanel" id="pf-' + o + '" aria-labelledby="of-' + o + '" data-panneau="' + o + '"' + (o === ongletFiche ? '' : ' hidden') + '>' + contenu + '</div>';
+    }
+    html += panneau('programme', panneauProgramme(x));
+    html += panneau('infos', panneauInfos(x, cal, resas));
+    if (!modeProches) html += panneau('organiser', panneauOrganiser(x));
+
+    // Passer d'une étape à l'autre sans refermer la fiche (on reste sur le même onglet)
+    var avant = cal.etapes[x.num - 2], apres = cal.etapes[x.num];
+    html += '<div class="fiche-nav">' +
+      (avant ? '<button class="bouton" data-fiche="' + esc(avant.etape.id) + '"><span aria-hidden="true">‹</span><span class="fiche-nav-nom">' + esc(avant.etape.nom) + '</span></button>' : '<span></span>') +
+      (apres ? '<button class="bouton" data-fiche="' + esc(apres.etape.id) + '"><span class="fiche-nav-nom">' + esc(apres.etape.nom) + '</span><span aria-hidden="true">›</span></button>' : '<span></span>') +
+      '</div>';
+
+    var d = $('#fiche');
+    var position = garderPosition ? d.scrollTop : 0;
+    $('#fiche-contenu').innerHTML = html;
+    ficheOuverte = id;
+    if (!d.open) { if (d.showModal) d.showModal(); else d.setAttribute('open', ''); }
+    d.scrollTop = position;
+  }
+
+  /* Onglet « Infos » : ce qu'on consulte sur place */
+  function panneauInfos(x, cal, resas) {
+    var e = x.etape, h = e.hebergement, html;
+    html = '<div class="infos">' +
       (e.altitude ? '<div class="info"><b>Altitude</b>' + e.altitude.toLocaleString('fr-FR') + ' m</div>' : '') +
       '<div class="info"><b>Hébergement</b>' + (e.id === 'sud-lipez' ? 'Compris dans le circuit' : esc(heb(e).nom || statutHeb(heb(e).statut)[1])) + '</div>' +
       (e.paysReel ? '<a class="info info-lien" href="#pays" data-fermer data-pays-ouvrir="' + esc(e.paysReel) + '"><b>Fiche pays</b>' + drapeau({ id: e.paysReel }) + ' ' + esc(NOMS_PAYS_REEL[e.paysReel] || '') + ' ›</a>' : '') +
       '</div>';
     if (h && h.notes) html += '<p class="petit doux">' + esc(h.notes) + '</p>';
     if (e.notes) html += '<p>📝 ' + notes(e.notes) + '</p>';
-    if (!modeProches) {
-      // Jours de rab (marge) de la section : même réglage que dans l'onglet Dates
-      var pmf = paysDe(e.pays), mf = margePays(e.pays);
-      html += '<div class="plan-marge"><div class="base" style="margin:0"><span><b>⏳ Jours de rab : ' + esc(pmf.nom) + '</b><br>' +
-        '<span class="petit doux">Ajoutés après la dernière étape de la section · météo, repos, imprévus · même réglage que l\'onglet Dates</span></span>' +
-        '<span class="compteur"><button type="button" data-marge-moins="' + esc(pmf.id) + '" aria-label="Un jour de rab en moins (' + esc(pmf.nom) + ')">−</button>' +
-        '<output aria-live="polite">' + mf + '</output>' +
-        '<button type="button" data-marge-plus="' + esc(pmf.id) + '" aria-label="Un jour de rab en plus (' + esc(pmf.nom) + ')">+</button></span></div></div>';
-    }
-
     if (e.trajet) {
       var t = e.trajet, prec = x.num > 1 ? cal.etapes[x.num - 2].etape.nom : null;
       html += '<h3>Pour venir' + (prec ? ' depuis ' + esc(prec) : '') + '</h3>' +
@@ -591,49 +631,25 @@
     }
     html += '<details class="plus-info" id="meteo-fiche"' + (meteoOuverte ? ' open' : '') + '><summary>🌤️ Météo sur place (5 jours)</summary><div id="meteo-contenu">' + (meteoOuverte ? blocMeteo(e) : '') + '</div></details>';
     if (meteoOuverte) chargerMeteo(e, majMeteoFiche);
-
-    if (acts.length) {
-      html += '<h3>Activités</h3>' + (modeProches ? '' : '<p class="petit doux" style="margin:-4px 0 4px">Cochez ce que vous retenez : une activité d\'un jour ajoute un jour et décale la suite du voyage. Touchez une activité pour voir sa description.</p>') +
-        '<div class="activites">' + acts.map(function (a) {
-          var ch = activiteChoisie(a), ko = 'act|' + a.id;
-          return '<details class="act' + (ch ? '' : ' act-non') + '" data-ouvert="' + esc(ko) + '"' + (ouverts[ko] ? ' open' : '') + '><summary>' +
-            '<input type="checkbox" data-act="' + esc(a.id) + '"' + (ch ? ' checked' : '') + (modeProches ? ' disabled' : '') + ' aria-label="Retenir ' + esc(a.nom) + '">' +
-            '<span class="nom">' + esc(a.nom) + '</span><span class="badge ' + esc(a.statut) + '">' + esc(STATUTS[a.statut] || a.statut) + '</span></summary>' +
-            '<div class="act-corps"><p class="desc"><b>' + (a.jours ? '+' + jours(a.jours) : (a.avec && nomActivite(a.avec) ? 'Dans la journée, avec « ' + esc(nomActivite(a.avec)) + ' »' : 'Dans la journée')) + (a.cout ? ' · ' + fourchette(a.cout) : '') + '</b>' +
-            (a.description ? ' · ' + esc(a.description) : '') + '</p>' +
-            (a.perso && !modeProches ? '<button type="button" class="bouton" data-ap-suppr="' + esc(a.id) + '">Supprimer cette activité</button>' : '') + '</div></details>';
-        }).join('') + '</div>';
-    }
-    if (!modeProches) html += formulaireActivite(e);
-    if (!modeProches) html += blocProgramme(x);
-    if (resas.length) {
-      html += '<h3>Réservations</h3>' + resas.map(carteResa).join('');
-    }
+    if (resas.length) html += '<h3>Réservations</h3>' + resas.map(carteResa).join('');
     if (!modeProches) {
-      html += blocFixe(x);
-      html += formulaireEtape(e);
-      if (e.id !== 'sud-lipez') html += formulaireHeb(e);
       html += '<h3><label for="note-etape">Mes notes</label></h3>' +
         '<textarea class="note-etape" id="note-etape" data-note="' + esc(e.id) + '" rows="3" placeholder="Adresses, bons plans, choses à ne pas oublier…">' + esc(notesPerso[e.id] || '') + '</textarea>' +
-        '<p class="petit doux" style="margin:4px 0 0">Enregistré automatiquement sur ce téléphone.</p>';
+        '<p class="petit doux" style="margin:4px 0 0">Enregistré automatiquement.</p>';
     }
     html += '<div class="boutons"><button class="bouton plein" data-carte="' + esc(e.id) + '">Voir sur la carte</button>' +
-      '<a class="bouton" href="' + esc(lienMaps(e.lat, e.lng)) + '" target="_blank" rel="noopener noreferrer">Ouvrir dans Maps</a>' +
-      '<a class="bouton" href="#planifier" data-fermer data-plan-ouvrir="' + esc(e.pays) + '">Ajuster la durée</a></div>';
+      '<a class="bouton" href="' + esc(lienMaps(e.lat, e.lng)) + '" target="_blank" rel="noopener noreferrer">Ouvrir dans Maps</a></div>';
+    return html;
+  }
 
-    // Passer d'une étape à l'autre sans refermer la fiche
-    var avant = cal.etapes[x.num - 2], apres = cal.etapes[x.num];
-    html += '<div class="fiche-nav">' +
-      (avant ? '<button class="bouton" data-fiche="' + esc(avant.etape.id) + '"><span aria-hidden="true">‹</span><span class="fiche-nav-nom">' + esc(avant.etape.nom) + '</span></button>' : '<span></span>') +
-      (apres ? '<button class="bouton" data-fiche="' + esc(apres.etape.id) + '"><span class="fiche-nav-nom">' + esc(apres.etape.nom) + '</span><span aria-hidden="true">›</span></button>' : '<span></span>') +
-      '</div>';
-
-    var d = $('#fiche');
-    var position = garderPosition ? d.scrollTop : 0;
-    $('#fiche-contenu').innerHTML = html;
-    ficheOuverte = id;
-    if (!d.open) { if (d.showModal) d.showModal(); else d.setAttribute('open', ''); }
-    d.scrollTop = position;
+  /* Onglet « Organiser » : hébergement, date imposée, texte de l'étape */
+  function panneauOrganiser(x) {
+    var e = x.etape, html = '';
+    if (e.id !== 'sud-lipez') html += formulaireHeb(e);
+    html += blocFixe(x);
+    html += formulaireEtape(e);
+    html += '<p class="petit doux" style="margin-top:16px">Pour voir et régler toutes les étapes d\'un coup : <a href="#planifier" data-fermer data-plan-ouvrir="' + esc(e.pays) + '">onglet Dates</a>.</p>';
+    return html;
   }
   function majMeteoFiche() {
     var zone = $('#meteo-contenu');
@@ -678,7 +694,8 @@
         '<div class="base"><span class="petit">Jours de base</span><span class="compteur">' +
         '<button type="button" data-moins="' + esc(e.id) + '" aria-label="Un jour de moins à ' + esc(e.nom) + '">−</button>' +
         '<output aria-live="polite">' + joursBase(e) + '</output>' +
-        '<button type="button" data-plus="' + esc(e.id) + '" aria-label="Un jour de plus à ' + esc(e.nom) + '">+</button></span></div>';
+        '<button type="button" data-plus="' + esc(e.id) + '" aria-label="Un jour de plus à ' + esc(e.nom) + '">+</button></span></div>' +
+        compteurRab(e, 'Jours de rab après l\'étape');
       (e.activites || []).forEach(function (a) {
         html += '<label class="case"><input type="checkbox" data-act="' + esc(a.id) + '"' + (activiteChoisie(a) ? ' checked' : '') + '>' +
           '<span>' + esc(a.nom) + ' <span class="badge ' + esc(a.statut) + '">' + esc(STATUTS[a.statut] || a.statut) + '</span></span>' +
@@ -687,10 +704,10 @@
       html += '</div>';
       if (x.marge !== undefined) {
         var pm = paysDe(e.pays);
-        html += '<div class="plan-marge"><div class="base" style="margin:0"><span><b>⏳ Marge ' + esc(pm.nom) + '</b><br>' +
-          '<span class="petit doux">' + esc(dJour(x.depart)) + ' → ' + esc(dJour(x.finMarge)) + ' · météo, repos, imprévus</span></span>' +
+        html += '<div class="plan-marge"><div class="base" style="margin:0"><span><b>⏳ Rab de fin de section ' + esc(pm.nom) + '</b><br>' +
+          '<span class="petit doux">' + esc(dJour(x.depart + x.rab * JOUR)) + ' → ' + esc(dJour(x.finMarge)) + ' · météo, repos, imprévus</span></span>' +
           '<span class="compteur"><button type="button" data-marge-moins="' + esc(pm.id) + '" aria-label="Un jour de marge en moins (' + esc(pm.nom) + ')">−</button>' +
-          '<output aria-live="polite">' + x.marge + '</output>' +
+          '<output aria-live="polite">' + x.margeSection + '</output>' +
           '<button type="button" data-marge-plus="' + esc(pm.id) + '" aria-label="Un jour de marge en plus (' + esc(pm.nom) + ')">+</button></span></div></div>' +
           '</div></details>';
       }
@@ -721,7 +738,7 @@
     cal.etapes.forEach(function (x) {
       lignes.push(x.num + '. ' + x.etape.nom + ' : ' + versIso(x.arrivee) + ' → ' + versIso(x.depart) + ' (' + jours(x.total) + ', base ' + joursBase(x.etape) + ')' +
         (x.activites.length ? ' — ' + x.activites.map(function (a) { return a.nom; }).join(', ') : ''));
-      if (x.marge) lignes.push('   Marge ' + paysDe(x.etape.pays).nom + ' : ' + jours(x.marge) + ' (' + versIso(x.depart) + ' → ' + versIso(x.finMarge) + ')');
+      if (x.marge) lignes.push('   Rab : ' + jours(x.marge) + ' (' + versIso(x.depart) + ' → ' + versIso(x.finMarge) + ') — ' + detailMarge(x));
     });
     return lignes.join('\n');
   }
@@ -1263,7 +1280,7 @@
       journee('etape-' + e.id, x.arrivee, x.depart, x.num + '. ' + e.nom,
         [t && t.resume ? 'Pour venir : ' + t.resume : '', h && h.nom ? 'Hébergement : ' + h.nom : '', x.activites.length ? 'Activités : ' + x.activites.map(function (a) { return a.nom; }).join(', ') : '', e.notes, notesPerso[e.id]].filter(Boolean).join('\n'),
         (h && h.adresse) || e.nom);
-      if (x.marge) journee('marge-' + e.id, x.depart, x.finMarge, '⏳ Marge ' + paysDe(e.pays).nom, 'Météo, repos, imprévus');
+      if (x.marge) journee('marge-' + e.id, x.depart, x.finMarge, '⏳ Rab · ' + (x.margeSection ? paysDe(e.pays).nom : e.nom), detailMarge(x));
     });
     reservationsTriees().forEach(function (r, i) {
       var titre = (TYPES[r.type] || TYPES.autre).ico + ' ' + r.titre, d = versDate(r.date);
@@ -1644,9 +1661,9 @@
   function etapeDuJour(cal, auj) { return cal.etapes.filter(function (x) { return auj >= x.arrivee && auj < x.depart; })[0]; }
   function margeDuJour(cal, auj) { return cal.etapes.filter(function (x) { return x.marge && auj >= x.depart && auj < x.finMarge; })[0]; }
   function blocRecalage(x, auj) {
-    var e = x.etape, m = margePays(e.pays), peutPartir = joursBase(e) > 0 && x.depart - auj > JOUR;
+    var e = x.etape, m = rabEtape(e.id) + margePays(e.pays), peutPartir = joursBase(e) > 0 && x.depart - auj > JOUR;
     return '<details class="plus-info"><summary>Changer le programme</summary>' +
-      '<p class="petit doux" style="margin:4px 0 0">Marge restante pour ' + esc(paysDe(e.pays).nom) + ' : <b>' + jours(m) + '</b>. ' +
+      '<p class="petit doux" style="margin:4px 0 0">Rab restant (' + esc(e.nom) + ' et section ' + esc(paysDe(e.pays).nom) + ') : <b>' + jours(m) + '</b>. ' +
       (m ? 'Un jour de plus ici est pris sur cette marge : les sections suivantes ne bougent pas.' : 'Il n\'y a plus de marge : un jour de plus ici décale toute la suite.') + '</p>' +
       '<div class="boutons"><button type="button" class="bouton" data-recaler="plus">Rester un jour de plus</button>' +
       (peutPartir ? '<button type="button" class="bouton" data-recaler="moins">Partir un jour plus tôt</button>' : '') + '</div></details>';
@@ -1654,10 +1671,11 @@
   function recaler(sens) {
     var cal = calendrier(), auj = aujourdhui(), x = etapeDuJour(cal, auj), msg;
     if (x) {
-      var e = x.etape, m = margePays(e.pays), nomSection = paysDe(e.pays).nom;
+      var e = x.etape, m = margePays(e.pays), nomSection = paysDe(e.pays).nom, re = rabEtape(e.id);
       if (sens === 'plus') {
         plan.jours[e.id] = joursBase(e) + 1;
-        if (m > 0) { plan.marges[e.pays] = m - 1; msg = 'Un jour de plus à ' + e.nom + ', pris sur la marge (reste ' + jours(m - 1) + ')'; }
+        if (re > 0) { plan.marges[cleRab(e.id)] = re - 1; msg = 'Un jour de plus à ' + e.nom + ', pris sur son rab (reste ' + jours(re - 1) + ')'; }
+        else if (m > 0) { plan.marges[e.pays] = m - 1; msg = 'Un jour de plus à ' + e.nom + ', pris sur la marge (reste ' + jours(m - 1) + ')'; }
         else msg = 'Un jour de plus à ' + e.nom + ' : toute la suite est décalée d\'un jour';
       } else if (sens === 'moins' && joursBase(e) > 0 && x.depart - auj > JOUR) {
         plan.jours[e.id] = joursBase(e) - 1;
@@ -1667,13 +1685,18 @@
     } else {
       var mg = margeDuJour(cal, auj);
       if (!mg) return;
-      var pid = mg.etape.pays;
-      if (sens === 'plus') { plan.marges[pid] = margePays(pid) + 1; msg = 'Un jour de marge en plus : la suite est décalée d\'un jour'; }
+      var pid = mg.etape.pays, kr = cleRab(mg.etape.id);
+      if (sens === 'plus') {
+        if (mg.margeSection) plan.marges[pid] = margePays(pid) + 1; else plan.marges[kr] = mg.rab + 1;
+        msg = 'Un jour de marge en plus : la suite est décalée d\'un jour';
+      }
       else if (sens === 'repartir') {
         var garde = Math.round((auj + JOUR - mg.depart) / JOUR), rendus = mg.marge - garde;
         if (rendus <= 0) return;
         if (!confirm('Repartir demain ? Les ' + jours(rendus) + ' de marge non utilisés sont abandonnés et toute la suite du voyage est avancée d\'autant.')) return;
-        plan.marges[pid] = garde;
+        // le rab de l'étape passe en premier, puis celui de la section
+        plan.marges[kr] = Math.min(mg.rab, garde);
+        if (mg.finSection) plan.marges[pid] = Math.max(0, garde - mg.rab);
         msg = 'Départ demain : la suite est avancée de ' + jours(rendus);
       }
     }
@@ -1788,7 +1811,7 @@
       var propre = { debut: null, jours: {}, activites: {}, marges: {} };
       if (typeof p.debut === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.debut)) propre.debut = p.debut;
       ['jours', 'marges'].forEach(function (k) {
-        Object.keys(p[k] || {}).slice(0, 200).forEach(function (id) { var v = p[k][id]; if (/^[a-z0-9-]{1,40}$/.test(id) && typeof v === 'number' && v >= 0 && v <= 60) propre[k][id] = Math.round(v); });
+        Object.keys(p[k] || {}).slice(0, 300).forEach(function (id) { var v = p[k][id]; if (/^[a-z0-9-]{1,40}$/.test(id) && typeof v === 'number' && v >= 0 && v <= 60) propre[k][id] = Math.round(v); });
       });
       Object.keys(p.activites || {}).slice(0, 400).forEach(function (id) { if (/^[a-z0-9-]{1,40}$/.test(id)) propre.activites[id] = !!p.activites[id]; });
       return propre;
@@ -2360,9 +2383,30 @@
 
   function evenements() {
     document.addEventListener('click', function (ev) {
-      var c = ev.target.closest('[data-fiche],[data-fermer],[data-carte],[data-moins],[data-plus],[data-marge-moins],[data-marge-plus],[data-copier],[data-filtre],[data-section],[data-sync],[data-pg-haut],[data-pg-bas],[data-ap-ajouter],[data-ap-suppr],[data-ee-reset],[data-aller-section],#plan-copier,#plan-reset,#bouton-activites,#bouton-ensemble,#bouton-hors-ligne,#bouton-position,#afaire-masquer,#partager,#agenda,#sauvegarder,#taux-maj,#depenses-copier,#journal-copier,#bagages-vider,[data-devise],[data-suppr-depense],[data-suppr-bagage],[data-journal-modifier],[data-journal-supprimer],[data-qui],[data-filtre-qui],[data-decision],[data-scenario-charger],[data-scenario-supprimer],[data-suppr-urgence],[data-pays-ouvrir],[data-devise-ouvrir],#scenario-enregistrer,#decisions-copier,[data-recaler],[data-fixer],[data-defixer],#hl-carte,#hl-meteo,#lien-proches');
+      var c = ev.target.closest('[data-fiche],[data-fermer],[data-carte],[data-moins],[data-plus],[data-marge-moins],[data-marge-plus],[data-rab-moins],[data-rab-plus],[data-act-on],[data-act-off],[data-onglet-fiche],[data-copier],[data-filtre],[data-section],[data-sync],[data-pg-haut],[data-pg-bas],[data-ap-ajouter],[data-ap-suppr],[data-ee-reset],[data-aller-section],#plan-copier,#plan-reset,#bouton-activites,#bouton-ensemble,#bouton-hors-ligne,#bouton-position,#afaire-masquer,#partager,#agenda,#sauvegarder,#taux-maj,#depenses-copier,#journal-copier,#bagages-vider,[data-devise],[data-suppr-depense],[data-suppr-bagage],[data-journal-modifier],[data-journal-supprimer],[data-qui],[data-filtre-qui],[data-decision],[data-scenario-charger],[data-scenario-supprimer],[data-suppr-urgence],[data-pays-ouvrir],[data-devise-ouvrir],#scenario-enregistrer,#decisions-copier,[data-recaler],[data-fixer],[data-defixer],#hl-carte,#hl-meteo,#lien-proches');
       if (!c) return;
       if (c.hasAttribute('data-sync')) { actionSync(c.getAttribute('data-sync'), c); return; }
+      if (c.hasAttribute('data-onglet-fiche')) { choisirOngletFiche(c.getAttribute('data-onglet-fiche')); return; }
+      if (c.hasAttribute('data-rab-moins') || c.hasAttribute('data-rab-plus')) {
+        var rplus = c.hasAttribute('data-rab-plus'), reid = c.getAttribute(rplus ? 'data-rab-plus' : 'data-rab-moins');
+        var rv = Math.max(0, Math.min(60, rabEtape(reid) + (rplus ? 1 : -1)));
+        if (rv) plan.marges[cleRab(reid)] = rv; else delete plan.marges[cleRab(reid)];
+        sauverPlan(); rafraichir();
+        refocus('[data-rab-' + (rplus ? 'plus' : 'moins') + '="' + reid + '"]');
+        return;
+      }
+      if (c.hasAttribute('data-act-on') || c.hasAttribute('data-act-off')) {
+        var on = c.hasAttribute('data-act-on'), aid = c.getAttribute(on ? 'data-act-on' : 'data-act-off'), ra = activiteParId(aid);
+        choisirActivite(aid, on);
+        if (on && ra) ouverts['act|' + aid] = false;
+        rafraichir();
+        if (ra) {
+          var pl = placement(ra.e, ra.a, indexAct(ra.e, ra.a));
+          toast(on ? 'Ajoutée' + (pl ? ' au J' + pl[0] : '') + (ra.a.jours >= 1 ? ' · +' + jours(ra.a.jours) + ', la suite est décalée' : '')
+            : 'Retirée du programme' + (ra.a.jours >= 1 ? ' · −' + jours(ra.a.jours) : ''));
+        }
+        return;
+      }
       if (c.hasAttribute('data-pg-haut') || c.hasAttribute('data-pg-bas')) {
         var haut = c.hasAttribute('data-pg-haut'), kc = c.getAttribute(haut ? 'data-pg-haut' : 'data-pg-bas'), rc = trouverActivite(kc);
         if (rc) { deplacerDansJour(rc.e, rc.a, haut ? -1 : 1); rafraichir(); refocus('[data-pg-' + (haut ? 'haut' : 'bas') + '="' + kc + '"]'); }
@@ -2662,6 +2706,15 @@
 
     var d = $('#fiche');
     d.addEventListener('click', function (ev) { if (ev.target === d) fermerFiche(); });
+    // Onglets de la fiche au clavier : flèches gauche / droite
+    d.addEventListener('keydown', function (ev) {
+      var t = ev.target;
+      if (!t.hasAttribute || !t.hasAttribute('data-onglet-fiche') || (ev.key !== 'ArrowRight' && ev.key !== 'ArrowLeft')) return;
+      var l = Array.prototype.slice.call(d.querySelectorAll('[data-onglet-fiche]')), i = l.indexOf(t);
+      var n = l[(i + (ev.key === 'ArrowRight' ? 1 : l.length - 1)) % l.length];
+      ev.preventDefault();
+      choisirOngletFiche(n.getAttribute('data-onglet-fiche'), true);
+    });
     // À la fermeture (bouton, touche Échap, geste retour) : la liste des étapes affiche la note qu'on vient d'écrire
     d.addEventListener('close', function () {
       ficheOuverte = null;
@@ -2714,6 +2767,17 @@
       if (p && p[0] >= 1 && p[0] <= D) jr[p[0] - 1].push({ a: a, o: p[1], idx: idx }); else libres.push(a);
     });
     jr = jr.map(function (l) { return l.sort(function (x, y) { return x.o - y.o || x.idx - y.idx; }).map(function (z) { return z.a; }); });
+    // Une activité retenue d'un jour ou plus, jamais placée à la main, occupe d'office un jour libre (de préférence après J1, jour d'arrivée)
+    libres = libres.filter(function (a) {
+      if (!((a.jours || 0) >= 1) || !activiteChoisie(a) || prog[clePg(e, a)]) return true;
+      var vides = [];
+      jr.forEach(function (l, n) { if (!l.some(activiteChoisie)) vides.push(n); });
+      var n = vides.filter(function (k) { return k > 0; })[0];
+      if (n === undefined) n = vides[0];
+      if (n === undefined) return true;
+      jr[n].push(a);
+      return false;
+    });
     return { jours: jr, libres: libres };
   }
   function renumeroter(e, jour, liste) {
@@ -2819,47 +2883,100 @@
     ecrire(CLES4.prog, prog);
   }
 
-  function ligneProg(e, a, D, placee, premier, dernier) {
-    var cle = clePg(e, a), ch = activiteChoisie(a), j = 0;
-    var p = placement(e, a, indexAct(e, a));
-    if (p) j = p[0];
-    var opts = '<option value="0"' + (j ? '' : ' selected') + '>Non placée</option>';
-    for (var n = 1; n <= D; n++) opts += '<option value="' + n + '"' + (n === j ? ' selected' : '') + '>J' + n + '</option>';
-    return '<div class="ligne-prog' + (ch ? '' : ' act-non') + '"><span class="nom-prog">' + esc(a.nom) +
-      (ch ? '' : ' <span class="badge ' + esc(a.statut) + '">' + esc(STATUTS[a.statut] || a.statut) + '</span>') + '</span>' +
-      '<span class="actions-prog">' +
-      (placee ? '<button type="button" data-pg-haut="' + esc(cle) + '"' + (premier ? ' disabled' : '') + ' aria-label="Monter ' + esc(a.nom) + '">▲</button>' +
-        '<button type="button" data-pg-bas="' + esc(cle) + '"' + (dernier ? ' disabled' : '') + ' aria-label="Descendre ' + esc(a.nom) + '">▼</button>' : '') +
-      '<select data-pg-jour="' + esc(cle) + '" aria-label="Jour de ' + esc(a.nom) + '">' + opts + '</select></span></div>';
+  /* Petit compteur − n + avec un titre et une explication */
+  function compteurLigne(titre, sous, attr, id, valeur, aria) {
+    return '<div class="duree-ligne"><span class="duree-texte"><b>' + titre + '</b>' + (sous ? '<span class="petit doux">' + sous + '</span>' : '') + '</span>' +
+      '<span class="compteur"><button type="button" data-' + (attr ? attr + '-' : '') + 'moins="' + esc(id) + '" aria-label="' + esc(aria) + ' : un de moins">−</button>' +
+      '<output aria-live="polite">' + valeur + '</output>' +
+      '<button type="button" data-' + (attr ? attr + '-' : '') + 'plus="' + esc(id) + '" aria-label="' + esc(aria) + ' : un de plus">+</button></span></div>';
+  }
+  function compteurRab(e, titre) {
+    return compteurLigne(esc(titre), '', 'rab', e.id, rabEtape(e.id), 'Jours de rab après ' + e.nom);
+  }
+  function metaAct(e, a) {
+    var av = a.avec && (e.activites || []).filter(function (b) { return b.id === a.avec; })[0];
+    return (a.jours ? '+' + jours(a.jours) : (av ? 'avec « ' + esc(av.nom) + ' »' : 'dans la journée')) + (a.cout ? ' · ' + fourchette(a.cout) : '');
   }
 
-  function blocProgramme(x) {
-    var e = x.etape, D = x.total, P = programme(e, D), base = joursBase(e), html;
-    html = '<h3>Programme jour par jour</h3>' +
-      '<div class="base" style="margin:0 0 6px"><span class="petit">Jours de base</span><span class="compteur">' +
-      '<button type="button" data-moins="' + esc(e.id) + '" aria-label="Un jour de base en moins à ' + esc(e.nom) + '">−</button>' +
-      '<output aria-live="polite">' + base + '</output>' +
-      '<button type="button" data-plus="' + esc(e.id) + '" aria-label="Un jour de base en plus à ' + esc(e.nom) + '">+</button></span></div>' +
-      '<p class="petit doux" style="margin:0 0 8px"><b>' + jours(D) + ' à ' + esc(e.nom) + '</b> : ' + base + ' de base + ' + (D - base) + ' pour les activités cochées. ' +
-      'Cocher une activité d\'un jour ajoute un jour et décale la suite du voyage. Touchez un jour pour voir son contenu.</p>';
+  /* Une activité du programme : touchez-la pour voir sa description et la déplacer ou la retirer */
+  function ligneAct(x, a, jour, premier, dernier) {
+    var e = x.etape, D = x.total, ko = 'act|' + a.id, cle = clePg(e, a), n, opts;
+    var h = '<details class="act-ligne" data-ouvert="' + esc(ko) + '"' + (ouverts[ko] ? ' open' : '') + '><summary>' +
+      '<span class="nom">' + esc(a.nom) + '</span><span class="meta">' + metaAct(e, a) + '</span></summary><div class="act-corps">' +
+      (a.description ? '<p class="desc">' + esc(a.description) + '</p>' : '');
+    if (!modeProches) {
+      opts = '<option value="0"' + (jour ? '' : ' selected') + '>À placer</option>';
+      for (n = 1; n <= D; n++) opts += '<option value="' + n + '"' + (n === jour ? ' selected' : '') + '>J' + n + ' · ' + esc(dCourt(x.arrivee + (n - 1) * JOUR)) + '</option>';
+      h += '<div class="act-actions"><label class="mini-champ">Jour<select data-pg-jour="' + esc(cle) + '">' + opts + '</select></label>' +
+        (jour && !(premier && dernier) ? '<span class="actions-prog"><button type="button" data-pg-haut="' + esc(cle) + '"' + (premier ? ' disabled' : '') + ' aria-label="Plus tôt dans la journée">▲</button>' +
+          '<button type="button" data-pg-bas="' + esc(cle) + '"' + (dernier ? ' disabled' : '') + ' aria-label="Plus tard dans la journée">▼</button></span>' : '') + '</div>' +
+        '<div class="act-boutons"><button type="button" class="bouton" data-act-off="' + esc(a.id) + '">Retirer du programme</button>' +
+        (a.perso ? '<button type="button" class="bouton danger" data-ap-suppr="' + esc(a.id) + '">Supprimer</button>' : '') + '</div>';
+    }
+    return h + '</div></details>';
+  }
+  /* Une idée pas encore retenue : bouton « + » pour l'ajouter au programme */
+  function ligneIdee(e, a) {
+    var ko = 'act|' + a.id;
+    return '<div class="idee"><details class="act-ligne" data-ouvert="' + esc(ko) + '"' + (ouverts[ko] ? ' open' : '') + '><summary>' +
+      '<span class="nom">' + esc(a.nom) + '</span><span class="meta"><span class="badge ' + esc(a.statut) + '">' + esc(STATUTS[a.statut] || a.statut) + '</span> ' + metaAct(e, a) + '</span></summary>' +
+      '<div class="act-corps">' + (a.description ? '<p class="desc">' + esc(a.description) + '</p>' : '<p class="desc doux">Pas de description.</p>') +
+      (a.perso ? '<div class="act-boutons"><button type="button" class="bouton danger" data-ap-suppr="' + esc(a.id) + '">Supprimer</button></div>' : '') + '</div></details>' +
+      '<button type="button" class="bouton-ajout" data-act-on="' + esc(a.id) + '" aria-label="Ajouter « ' + esc(a.nom) + ' » au programme">+ Ajouter</button></div>';
+  }
+
+  /* Onglet « Programme » : durée, jours (J1, J2…) avec leurs activités, rab, puis les idées à ajouter */
+  function panneauProgramme(x) {
+    var e = x.etape, D = x.total, P = programme(e, D), base = joursBase(e), html = '';
+    var aPlacer = P.libres.filter(activiteChoisie);
+    var idees = (e.activites || []).filter(function (a) { return !activiteChoisie(a); })
+      .sort(function (a, b) { return (ORDRE_STATUT[a.statut] || 0) - (ORDRE_STATUT[b.statut] || 0); });
+
+    if (!modeProches) {
+      html += '<div class="duree-carte">' +
+        compteurLigne('Jours sur place', 'Arrivée, visite, repos', '', e.id, base, 'Jours sur place à ' + e.nom) +
+        (D - base ? '<div class="duree-ligne"><span class="duree-texte"><b>Activités</b><span class="petit doux">Ajoutés par les activités au programme</span></span><span class="duree-auto">+' + (D - base) + '</span></div>' : '') +
+        compteurLigne('Jours de rab', 'Après l\'étape · météo, repos, imprévus', 'rab', e.id, x.rab, 'Jours de rab après ' + e.nom) +
+        (x.finSection ? compteurLigne('Rab de fin de section', esc(paysDe(e.pays).nom) + ' · après la dernière étape', 'marge', e.pays, x.margeSection, 'Rab de fin de section ' + paysDe(e.pays).nom) : '') +
+        '<p class="duree-total"><b>' + jours(D) + ' sur place</b>' + (x.marge ? ' + ' + jours(x.marge) + ' de rab' : '') +
+        ' · on repart le <b>' + esc(dJour(x.finMarge || x.depart)) + '</b></p></div>';
+    }
+
+    if (aPlacer.length && !modeProches) {
+      html += '<div class="a-placer"><p class="a-placer-titre">📌 À placer dans un jour (' + aPlacer.length + ')</p>' +
+        '<p class="petit doux" style="margin:0 0 4px">Au programme, mais pas encore dans un jour : touchez-la puis choisissez son jour.</p>' +
+        aPlacer.map(function (a) { return ligneAct(x, a, 0, true, true); }).join('') + '</div>';
+    }
+
+    html += '<div class="jours-liste">';
     P.jours.forEach(function (l, n) {
-      var ko = 'jour|' + e.id + '|' + (n + 1);
-      html += '<details class="jour-prog" data-ouvert="' + esc(ko) + '"' + (ouverts[ko] ? ' open' : '') + '><summary><b>J' + (n + 1) + '</b>' +
+      var l2 = l.filter(activiteChoisie);
+      html += '<div class="jour-carte' + (l2.length ? '' : ' jour-libre') + '"><div class="jour-tete"><b>J' + (n + 1) + '</b>' +
         '<span class="petit doux">' + esc(dJour(x.arrivee + n * JOUR)) + '</span>' +
-        '<span class="petit doux nb-jour">' + (l.length ? pluriel(l.length, 'activité') : 'libre') + '</span></summary>' +
-        (l.length ? l.map(function (a, k) { return ligneProg(e, a, D, true, k === 0, k === l.length - 1); }).join('') : '<p class="petit doux vide-prog">Jour libre : placez une activité ici avec son menu « Jour ».</p>') + '</details>';
+        (l2.length ? '' : '<span class="petit doux jour-etat">Journée libre</span>') + '</div>' +
+        l2.map(function (a, k) { return ligneAct(x, a, n + 1, k === 0, k === l2.length - 1); }).join('') + '</div>';
     });
-    if (P.libres.length) {
-      var kl = 'jour|' + e.id + '|libres';
-      html += '<details class="jour-prog libres" data-ouvert="' + esc(kl) + '"' + (ouverts[kl] ? ' open' : '') + '><summary><b>À placer</b>' +
-        '<span class="petit doux">pas encore dans un jour</span><span class="petit doux nb-jour">' + P.libres.length + '</span></summary>' +
-        P.libres.map(function (a) { return ligneProg(e, a, D, false, true, true); }).join('') + '</details>';
+    if (x.marge) {
+      html += '<div class="jour-carte jour-rab"><div class="jour-tete"><b>⏳ Rab</b><span class="petit doux">' + esc(dJour(x.depart)) + ' → ' + esc(dJour(x.finMarge)) + '</span>' +
+        '<span class="petit doux jour-etat">' + jours(x.marge) + '</span></div><p class="petit doux" style="margin:2px 0 0">' + esc(detailMarge(x)) + '</p></div>';
+    }
+    html += '</div>';
+    if (!D && !modeProches) html += '<p class="petit doux">Aucun jour sur place : ajoutez-en avec « Jours sur place ».</p>';
+
+    if (!modeProches) {
+      if (idees.length) {
+        html += '<h3>Idées pour ' + esc(e.nom) + ' <span class="petit doux">(' + idees.length + ')</span></h3>' +
+          '<p class="petit doux" style="margin:-4px 0 6px">Pas encore au programme. Touchez une idée pour la lire, « + Ajouter » pour la retenir : une activité d\'un jour ajoute un jour et décale la suite.</p>' +
+          '<div class="idees">' + idees.map(function (a) { return ligneIdee(e, a); }).join('') + '</div>';
+      }
+      html += formulaireActivite(e);
     }
     return html;
   }
 
   function formulaireActivite(e) {
-    return '<details class="plus-info"><summary>➕ Ajouter une activité</summary>' +
+    var ko = 'nouvelle|' + e.id;
+    return '<details class="nouvelle-act" data-ouvert="' + esc(ko) + '"' + (ouverts[ko] ? ' open' : '') + '><summary>＋ Créer une activité</summary>' +
       '<label class="champ" style="margin-top:8px">Nom<input type="text" id="ap-nom" maxlength="60" autocomplete="off" placeholder="Restaurant, balade, visite…"></label>' +
       '<div class="rangee" style="margin-top:8px"><label class="champ" style="flex:1">Durée<select id="ap-jours"><option value="1">1 jour</option><option value="0">Dans la journée</option><option value="2">2 jours</option></select></label>' +
       '<label class="champ" style="flex:1">Coût par personne (€)<input type="text" inputmode="decimal" id="ap-cout" autocomplete="off" placeholder="0"></label></div>' +
@@ -2867,11 +2984,11 @@
   }
   function formulaireEtape(e) {
     var ed = etapesEdit[e.id] || {};
-    return '<details class="plus-info"><summary>✏️ Modifier l\'étape</summary>' +
-      '<label class="champ" style="margin-top:8px">Nom<input type="text" data-ee="nom" data-ee-id="' + esc(e.id) + '" value="' + esc(e.nom) + '" maxlength="60" autocomplete="off"></label>' +
+    return '<h3>Nom et notes de l\'étape</h3>' +
+      '<label class="champ">Nom<input type="text" data-ee="nom" data-ee-id="' + esc(e.id) + '" value="' + esc(e.nom) + '" maxlength="60" autocomplete="off"></label>' +
       '<label class="champ" style="margin-top:8px">Notes<textarea data-ee="notes" data-ee-id="' + esc(e.id) + '" rows="4">' + esc(e.notes || '') + '</textarea></label>' +
-      '<p class="petit doux" style="margin:4px 0 0">La durée se règle plus haut, et le jour de rab dans « Jours de rab ».</p>' +
-      (ed.nom || typeof ed.notes === 'string' ? '<div class="boutons"><button type="button" class="bouton" data-ee-reset="' + esc(e.id) + '">Rétablir le texte d\'origine</button></div>' : '') + '</details>';
+      '<p class="petit doux" style="margin:4px 0 0">La durée, les activités et les jours de rab se règlent dans l\'onglet Programme.</p>' +
+      (ed.nom || typeof ed.notes === 'string' ? '<div class="boutons"><button type="button" class="bouton" data-ee-reset="' + esc(e.id) + '">Rétablir le texte d\'origine</button></div>' : '');
   }
   function ajouterActivite(eid) {
     var nom = ($('#ap-nom').value || '').trim().slice(0, 60);
@@ -2879,6 +2996,7 @@
     var c = nombre($('#ap-cout').value), j = parseInt($('#ap-jours').value, 10) || 0, id = 'ap-' + Date.now();
     activitesPerso.push({ id: id, etape: eid, nom: nom, jours: j, cout: c && c > 0 ? [c, c] : null, statut: 'prevu' });
     ecrire(CLES4.perso, activitesPerso);
+    delete ouverts['nouvelle|' + eid];
     injecter();
     var r = activiteParId(id);
     if (r) placerFin(r.e, r.a);

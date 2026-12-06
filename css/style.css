@@ -620,3 +620,74 @@ i.point-resa { width: 8px !important; height: 8px !important; border-radius: 50%
 .jour-prog > summary { display: flex; align-items: baseline; gap: 10px; }
 .jour-prog > summary .nb-jour { margin-left: auto; }
 .jour-prog[open] > summary { margin-bottom: 4px; }
+
+/* ---------- Fiche d'étape : en-tête fixe + onglets (Programme / Infos / Organiser) ---------- */
+.fiche-haut {
+  position: sticky; top: 0; z-index: 5; background: var(--surface);
+  margin: -8px -16px 0; padding: 8px 16px 0; border-bottom: 1px solid var(--trait);
+}
+.fiche-titres { flex: 1; min-width: 0; }
+.fiche-dates { margin: 4px 0 0; font-size: .875rem; color: var(--doux); }
+.fiche-dates b { color: var(--encre); }
+.badge.rab { background: var(--surface-2); color: var(--encre); border: 1px dashed var(--doux); }
+.onglets-fiche { display: flex; gap: 4px; margin-top: 12px; }
+.onglets-fiche button {
+  flex: 1; min-height: 44px; border: 0; background: none; color: var(--doux); font-weight: 800; font-size: .92rem;
+  border-bottom: 3px solid transparent; cursor: pointer; padding: 6px 4px;
+}
+.onglets-fiche button[aria-selected="true"] { color: var(--primaire); border-bottom-color: var(--primaire); }
+.panneau-fiche { padding-top: 14px; }
+.panneau-fiche > h3:first-child { margin-top: 0; }
+
+/* Durée de l'étape : jours sur place, activités, rab */
+.duree-carte { background: var(--surface-2); border-radius: var(--rayon); padding: 4px 12px 10px; }
+.duree-ligne { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--trait); }
+.duree-texte { display: flex; flex-direction: column; min-width: 0; }
+.duree-texte .petit { font-size: .8rem; }
+.duree-auto { min-width: 2.2em; margin-right: 48px; text-align: center; font-weight: 800; font-size: 1.1rem; color: var(--doux); }
+.duree-carte .compteur button { background: var(--surface); }
+.duree-total { margin: 10px 0 0; font-size: .9rem; }
+
+/* Jours du programme */
+.jours-liste { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
+.jour-carte { border: 1px solid var(--trait); border-radius: 12px; padding: 8px 12px; background: var(--surface); }
+.jour-carte .jour-tete { display: flex; align-items: baseline; justify-content: flex-start; gap: 10px; margin: 0; }
+.jour-carte .jour-etat { margin-left: auto; }
+.jour-libre { background: transparent; border-style: dashed; padding-top: 6px; padding-bottom: 6px; }
+.jour-rab { border: 2px dashed var(--trait); background: transparent; }
+.a-placer { margin-top: 14px; padding: 10px 12px; border-radius: 12px; background: var(--option-fond); }
+.a-placer-titre { margin: 0 0 2px; font-weight: 800; color: var(--option); }
+.a-placer .act-ligne { border-top-color: rgba(0,0,0,.08); }
+
+/* Une activité (au programme ou en idée) : nom + infos, détail au toucher */
+.act-ligne { border-top: 1px solid var(--trait); }
+.jour-tete + .act-ligne { margin-top: 6px; }
+.act-ligne > summary { list-style: none; cursor: pointer; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 8px 18px 8px 0; position: relative; }
+.act-ligne > summary::-webkit-details-marker { display: none; }
+.act-ligne > summary::after { content: '›'; position: absolute; right: 2px; top: 8px; font-weight: 800; color: var(--doux); transition: transform .15s; }
+.act-ligne[open] > summary::after { transform: rotate(90deg); }
+.act-ligne .nom { font-weight: 700; flex: 1 1 auto; min-width: 0; }
+.act-ligne .meta { font-size: .8rem; color: var(--doux); }
+.act-ligne .act-corps { padding: 0 0 10px; }
+.act-ligne .desc { margin: 0 0 8px; font-size: .9rem; }
+.act-actions { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; }
+.mini-champ { display: flex; flex-direction: column; gap: 2px; font-size: .75rem; font-weight: 800; color: var(--doux); text-transform: uppercase; letter-spacing: .04em; }
+.mini-champ select { min-height: 40px; border-radius: 10px; border: 1px solid var(--trait); background: var(--surface); color: var(--encre); padding: 0 8px; font-weight: 700; text-transform: none; letter-spacing: 0; font-size: .9rem; }
+.act-actions .actions-prog button { width: 40px; height: 40px; }
+.act-boutons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.act-boutons .bouton { min-height: 40px; padding: 8px 12px; font-size: .875rem; }
+.bouton.danger { color: var(--alerte); }
+
+/* Idées pas encore au programme */
+.idees { display: flex; flex-direction: column; }
+.idee { display: flex; align-items: flex-start; gap: 8px; border-top: 1px solid var(--trait); }
+.idee:first-child { border-top: 0; }
+.idee .act-ligne { flex: 1; min-width: 0; border-top: 0; }
+.bouton-ajout {
+  flex: none; margin-top: 4px; min-height: 36px; padding: 6px 12px; border-radius: 99px; border: 0;
+  background: var(--primaire-doux); color: var(--primaire); font-weight: 800; font-size: .85rem; cursor: pointer; white-space: nowrap;
+}
+.nouvelle-act { margin-top: 14px; border: 1px dashed var(--trait); border-radius: 12px; padding: 0 12px; }
+.nouvelle-act > summary { list-style: none; cursor: pointer; padding: 12px 0; font-weight: 800; color: var(--primaire); }
+.nouvelle-act > summary::-webkit-details-marker { display: none; }
+.nouvelle-act[open] { padding-bottom: 12px; }
