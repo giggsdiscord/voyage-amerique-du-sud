@@ -1818,7 +1818,12 @@
       return propre;
     } catch (e) { return null; }
   }
+  /* Compte « Invité » (PIN 4242) : mêmes écrans en lecture seule que le lien de suivi, mais le plan vient de la synchronisation (donc à jour). */
+  var estInvite = (function () {
+    try { var s = JSON.parse(localStorage.getItem('voyage-sync-v2')); return !!(s && s.token && s.nom === 'Invité'); } catch (e) { return false; }
+  })();
   (function () {
+    if (estInvite) { modeProches = true; document.body.classList.add('mode-proches'); return; }
     var m = /[?&]suivi=([A-Za-z0-9_-]{1,6000})/.exec(location.search);
     var p = m && decoderPlan(m[1]);
     if (!p) return;
@@ -1874,7 +1879,8 @@
       frise(cal, auj) + '<p style="margin:10px 0 0">Retour en France prévu le <b>' + esc(dLong(cal.fin)) + '</b>.</p>' +
       '<div class="boutons"><a class="bouton plein" href="#carte">Voir la carte</a><a class="bouton" href="#etapes">Toutes les étapes</a></div></div>';
     html += '<p class="petit doux">Dates prévues, qui peuvent changer en cours de route' + (planEnvoyeLe ? ' · programme envoyé le ' + esc(dCourt(versDate(planEnvoyeLe))) : '') +
-      '. Demandez-leur un nouveau lien pour avoir la dernière version.</p>';
+      (estInvite ? '. Mise à jour automatique.' : '. Demandez-leur un nouveau lien pour avoir la dernière version.') + '</p>';
+    if (estInvite) html += '<div class="bloc ligne entre"><span><b>👀 Compte invité</b><br><span class="petit doux">Lecture seule : rien ne peut être modifié.</span></span><button type="button" class="bouton-lien" data-sync="deconnexion">Se déconnecter</button></div>';
     $('#proches').innerHTML = html;
   }
 
@@ -3354,7 +3360,7 @@
   var SYNC_BASE = 'https://fojkfobtzuihxpgndshl.supabase.co/rest/v1/rpc/';
   var SYNC_CLE = 'sb_publishable_btu390IQcnJaJMPiiUCBSw_w3mYZPk4';
   var CLE_SYNC = 'voyage-sync-v2';
-  var PROFILS = ['Marine', 'Guilhem'];
+  var PROFILS = ['Marine', 'Guilhem', 'Invité'];
   var GROUPES = { j: 'jours', a: 'activites', m: 'marges' };
   var sync = (function () {
     try { var s = JSON.parse(localStorage.getItem(CLE_SYNC)); if (s && typeof s === 'object') return { token: s.token || null, nom: s.nom || null, aChanger: !!s.aChanger, ts: s.ts || {}, pousse: typeof s.pousse === 'number' ? s.pousse : -1 }; } catch (e) { /* ignoré */ }
@@ -3460,6 +3466,7 @@
 
   // Entrées à envoyer : celles modifiées depuis le dernier envoi réussi (ou tout, la toute première fois)
   function entreesSync() {
+    if (sync.nom === 'Invité') return {}; // invité : lecture seule, rien n'est envoyé
     var cur = aplatir(), o = {}, depuis = typeof sync.pousse === 'number' ? sync.pousse : -1;
     Object.keys(sync.ts).forEach(function (k) {
       if (sync.ts[k] >= depuis) o[k] = { v: k in cur ? cur[k] : null, t: sync.ts[k] };
@@ -3506,8 +3513,10 @@
   }
 
   function deconnecter() {
+    var etaitInvite = sync.nom === 'Invité';
     sync.token = null; sync.nom = null; sync.aChanger = false;
     sauverSync();
+    if (etaitInvite) { try { localStorage.removeItem(CLE_SNAP); } catch (e) { /* ignoré */ } location.hash = '#accueil'; location.reload(); return; }
     if (donnees) rendrePlus();
   }
 
@@ -3560,7 +3569,7 @@
     }
     var choix = profil || PROFILS[0];
     c.innerHTML = '<h2>Synchroniser nos téléphones</h2>' +
-      '<p class="doux petit">Connectez-vous pour partager dates, activités et cases cochées. Premier code PIN : 0000, à changer ensuite.</p>' +
+      '<p class="doux petit">Connectez-vous pour partager dates, activités et cases cochées. Premier code PIN : 0000, à changer ensuite. « Invité » : suivre le voyage en lecture seule.</p>' +
       '<div class="profils" role="group" aria-label="Profil">' + PROFILS.map(function (n) {
         return '<button type="button" class="puce" aria-pressed="' + (n === choix) + '" data-sync="profil" data-nom="' + esc(n) + '">' + esc(n) + '</button>';
       }).join('') + '</div>' +
@@ -3586,6 +3595,7 @@
           sync.token = r.token; sync.nom = r.nom; sync.aChanger = !!r.doit_changer; sync.pousse = -1;
           sauverSync();
           if (sync.aChanger) { rendreConnexion(); return; }
+          if (sync.nom === 'Invité') { location.hash = '#proches'; location.reload(); return; }
           fermerConnexion(); toast('Synchronisation activée ✓'); if (donnees) rendrePlus(); synchroniser();
         } else if (r && r.erreur === 'bloque') rendreConnexion('Trop d\'essais. Réessayez dans ' + r.minutes + ' min.', nom);
         else rendreConnexion('PIN incorrect' + (r && typeof r.restant === 'number' ? ' (' + pluriel(r.restant, 'essai') + ' restant' + (r.restant > 1 ? 's' : '') + ')' : '') + '.', nom);
