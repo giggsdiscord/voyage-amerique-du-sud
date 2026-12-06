@@ -1971,6 +1971,7 @@
         ['#calendrier', '🗓️', 'Calendrier', 'Le voyage mois par mois'],
         ['#bagages', '🎒', 'Bagages', nbSac + ' sur ' + sac.length + ' dans le sac'],
         ['#propositions', '💡', 'Propositions', aD ? pluriel(aD, 'idée') + ' à décider' : 'Tout est décidé'],
+        ['#logistique', '📄', 'Doc logistique', docLogistique() ? 'Le Google Doc du voyage, lié et partagé' : 'Lier votre Google Doc (Drive) à l’appli'],
         ['#conseils', '🧭', 'Conseils', pluriel((donnees.conseils || []).length, 'fiche') + ' : santé, argent, équipement…']
       ]],
       ['Argent', [
@@ -2005,6 +2006,34 @@
       bouton('sauvegarder', '💾', 'Sauvegarder mes données', 'Cases cochées, dépenses, journal, notes : une copie en fichier') +
       '<label class="bouton-menu"><span class="ico" aria-hidden="true">♻️</span><span><b>Restaurer une sauvegarde</b><span class="petit doux">Reprendre les données d\'un fichier de sauvegarde</span></span>' +
       '<input type="file" id="restaurer" accept="application/json,.json" class="sr-only"></label>';
+  }
+  /* ---------- Doc logistique : un Google Doc (ou tout lien Drive) lié à l'appli, synchronisé ---------- */
+  var CLE_DOC = 'voyage-doc-logistique-v1';
+  function docLogistique() { return lire(CLE_DOC, null); }
+  function poserDoc(v) { try { if (v) localStorage.setItem(CLE_DOC, JSON.stringify(v)); else localStorage.removeItem(CLE_DOC); } catch (e) { /* ignoré */ } }
+  // Adresse d'aperçu intégrable pour un Google Doc / Sheet / Slides / fichier Drive
+  function apercuDoc(u) {
+    var m = u.match(/docs\.google\.com\/document\/d\/e\/([\w-]+)\/pub/);
+    if (m) return 'https://docs.google.com/document/d/e/' + m[1] + '/pub?embedded=true';
+    m = u.match(/docs\.google\.com\/(document|spreadsheets|presentation)\/d\/([\w-]+)/);
+    if (m) return 'https://docs.google.com/' + m[1] + '/d/' + m[2] + '/' + (m[1] === 'presentation' ? 'embed' : 'preview');
+    m = u.match(/drive\.google\.com\/file\/d\/([\w-]+)/);
+    if (m) return 'https://drive.google.com/file/d/' + m[1] + '/preview';
+    return null;
+  }
+  function rendreLogistique() {
+    var u = docLogistique(), ap = u && apercuDoc(u);
+    var form = '<div class="bloc"><label class="champ">Lien du document (Google Docs, Drive…)<input type="url" id="doc-lien" autocomplete="off" placeholder="https://docs.google.com/document/d/…" value="' + esc(u || '') + '"></label>' +
+      '<div class="act-boutons"><button type="button" class="bouton plein" data-doc="sauver">' + (u ? 'Changer le lien' : 'Lier le document') + '</button>' +
+      (u ? '<button type="button" class="bouton danger" data-doc="retirer">Retirer</button>' : '') + '</div>' +
+      '<p class="petit doux" style="margin:8px 0 0">Dans Google Docs : <b>Partager</b> → « Tous les utilisateurs disposant du lien » (Lecteur ou Éditeur), puis <b>Copier le lien</b> et collez-le ici. Le lien est synchronisé avec les autres téléphones.</p></div>';
+    $('#logistique').innerHTML = u
+      ? '<div class="bloc ligne entre"><span><b>📄 Document lié</b><br><span class="petit doux">Ouvrez-le dans l’appli Google Docs pour le modifier</span></span>' +
+        '<a class="bouton plein" href="' + esc(u) + '" target="_blank" rel="noopener">Ouvrir ↗</a></div>' +
+        (ap ? '<div class="doc-apercu"><iframe src="' + esc(ap) + '" title="Aperçu du document logistique" loading="lazy"></iframe></div>' +
+          '<p class="petit doux">Aperçu en lecture (il faut du réseau). Si une page de connexion s’affiche, vérifiez le partage « Tous les utilisateurs disposant du lien ».</p>' : '') +
+        '<details class="act-modif"><summary>🔗 Changer ou retirer le lien</summary>' + form + '</details>'
+      : '<p class="intro">Liez ici le document où vous détaillez la logistique (celui commencé avec Gemini) : il sera à portée de main pour vous deux, avec un aperçu.</p>' + form;
   }
   function majPastille() {
     var n = nbPropositionsADecider(), p = $('#nb-propositions');
@@ -2303,16 +2332,16 @@
   });
 
   /* ---------- Navigation ---------- */
-  var VUES = ['accueil', 'carte', 'etapes', 'planifier', 'plus', 'resas', 'conseils', 'propositions', 'afaire', 'budget', 'depenses', 'devises', 'bagages', 'journal', 'bilan', 'hebergements', 'calendrier', 'pays', 'urgence', 'horsligne', 'proches'];
+  var VUES = ['accueil', 'carte', 'etapes', 'planifier', 'plus', 'resas', 'conseils', 'propositions', 'afaire', 'budget', 'depenses', 'devises', 'bagages', 'journal', 'bilan', 'hebergements', 'calendrier', 'pays', 'urgence', 'horsligne', 'logistique', 'proches'];
   var VUES_PROCHES = ['proches', 'carte', 'etapes'];
-  var SOUS_PLUS = ['resas', 'conseils', 'propositions', 'afaire', 'budget', 'depenses', 'devises', 'bagages', 'journal', 'bilan', 'hebergements', 'pays', 'urgence', 'horsligne'];
+  var SOUS_PLUS = ['resas', 'conseils', 'propositions', 'afaire', 'budget', 'depenses', 'devises', 'bagages', 'journal', 'bilan', 'hebergements', 'pays', 'urgence', 'horsligne', 'logistique'];
   var ONGLET_DE = { calendrier: 'planifier' };
   var RENDUS = {
     accueil: rendreAccueil, etapes: rendreEtapes, planifier: rendrePlanificateur, plus: rendrePlus, resas: rendreReservations,
     conseils: rendreConseils, propositions: rendrePropositions, afaire: rendreAFaire, budget: rendreBudget,
     depenses: rendreDepenses, devises: rendreDevises, bagages: rendreBagages, journal: rendreJournal, bilan: rendreBilan,
     hebergements: rendreHebergements, calendrier: rendreCalendrier, pays: rendrePays, urgence: rendreUrgence,
-    horsligne: rendreHorsLigne, proches: rendreProches
+    horsligne: rendreHorsLigne, logistique: rendreLogistique, proches: rendreProches
   };
   function vueCourante() {
     var v = location.hash.replace('#', '') || 'accueil';
@@ -2384,7 +2413,7 @@
 
   function evenements() {
     document.addEventListener('click', function (ev) {
-      var c = ev.target.closest('[data-fiche],[data-fermer],[data-carte],[data-moins],[data-plus],[data-marge-moins],[data-marge-plus],[data-rab-moins],[data-rab-plus],[data-act-on],[data-act-off],[data-onglet-fiche],[data-copier],[data-filtre],[data-section],[data-sync],[data-pg-haut],[data-pg-bas],[data-creer-jour],[data-act-sauver],[data-act-retablir],[data-idee],[data-jour-ajout],[data-jour-suppr],[data-ap-suppr],[data-ee-reset],[data-aller-section],#plan-copier,#plan-reset,#bouton-activites,#bouton-ensemble,#bouton-hors-ligne,#bouton-position,#afaire-masquer,#partager,#agenda,#sauvegarder,#taux-maj,#depenses-copier,#journal-copier,#bagages-vider,[data-devise],[data-suppr-depense],[data-suppr-bagage],[data-journal-modifier],[data-journal-supprimer],[data-qui],[data-filtre-qui],[data-decision],[data-scenario-charger],[data-scenario-supprimer],[data-suppr-urgence],[data-pays-ouvrir],[data-devise-ouvrir],#scenario-enregistrer,#decisions-copier,[data-recaler],[data-fixer],[data-defixer],#hl-carte,#hl-meteo,#lien-proches');
+      var c = ev.target.closest('[data-fiche],[data-fermer],[data-carte],[data-moins],[data-plus],[data-marge-moins],[data-marge-plus],[data-rab-moins],[data-rab-plus],[data-act-on],[data-act-off],[data-onglet-fiche],[data-copier],[data-filtre],[data-section],[data-sync],[data-pg-haut],[data-pg-bas],[data-creer-jour],[data-act-sauver],[data-act-retablir],[data-doc],[data-idee],[data-jour-ajout],[data-jour-suppr],[data-ap-suppr],[data-ee-reset],[data-aller-section],#plan-copier,#plan-reset,#bouton-activites,#bouton-ensemble,#bouton-hors-ligne,#bouton-position,#afaire-masquer,#partager,#agenda,#sauvegarder,#taux-maj,#depenses-copier,#journal-copier,#bagages-vider,[data-devise],[data-suppr-depense],[data-suppr-bagage],[data-journal-modifier],[data-journal-supprimer],[data-qui],[data-filtre-qui],[data-decision],[data-scenario-charger],[data-scenario-supprimer],[data-suppr-urgence],[data-pays-ouvrir],[data-devise-ouvrir],#scenario-enregistrer,#decisions-copier,[data-recaler],[data-fixer],[data-defixer],#hl-carte,#hl-meteo,#lien-proches');
       if (!c) return;
       if (c.hasAttribute('data-sync')) { actionSync(c.getAttribute('data-sync'), c); return; }
       if (c.hasAttribute('data-onglet-fiche')) { choisirOngletFiche(c.getAttribute('data-onglet-fiche')); return; }
@@ -2414,6 +2443,15 @@
         return;
       }
       if (c.hasAttribute('data-act-sauver')) { sauverModifAct(c.getAttribute('data-act-sauver'), c); return; }
+      if (c.hasAttribute('data-doc')) {
+        if (c.getAttribute('data-doc') === 'retirer') { if (!confirm('Retirer le lien du document ?')) return; poserDoc(null); }
+        else {
+          var lien = ($('#doc-lien').value || '').trim();
+          if (!/^https:\/\/\S+$/.test(lien)) { toast('Collez un lien qui commence par https://'); $('#doc-lien').focus(); return; }
+          poserDoc(lien);
+        }
+        apresSauvegarde(); rendreLogistique(); toast(c.getAttribute('data-doc') === 'retirer' ? 'Lien retiré' : 'Document lié ✓'); return;
+      }
       if (c.hasAttribute('data-act-retablir')) { delete activitesEdit[c.getAttribute('data-act-retablir')]; ecrire(CLES4.act, activitesEdit); delete ouverts['modif|' + c.getAttribute('data-act-retablir')]; injecter(); rafraichir(); toast('Texte d’origine rétabli'); return; }
       if (c.hasAttribute('data-creer-jour')) { creerDansJour(c.getAttribute('data-etape'), +c.getAttribute('data-creer-jour'), c); return; }
       if (c.hasAttribute('data-idee')) { ideeDansJour(c.getAttribute('data-idee'), +c.getAttribute('data-idee-jour')); return; }
@@ -3082,25 +3120,39 @@
   /* « Modifier » dans le détail d'une activité : son nom et sa description */
   function modifAct(a) {
     var ko = 'modif|' + a.id;
-    return '<details class="act-modif" data-ouvert="' + esc(ko) + '"' + (ouverts[ko] ? ' open' : '') + '><summary>✏️ Modifier le nom et la description</summary>' +
+    return '<details class="act-modif" data-ouvert="' + esc(ko) + '"' + (ouverts[ko] ? ' open' : '') + '><summary>✏️ Modifier le nom, le prix et la description</summary>' +
       '<div class="mini-form" data-modif="' + esc(a.id) + '">' +
       '<input type="text" class="ma-nom" maxlength="60" autocomplete="off" value="' + esc(a.nom) + '" aria-label="Nom de l\'activité">' +
+      '<label class="mini-champ">Prix par personne (€) · « 30 » ou « 20-40 », vide = gratuit<input type="text" class="ma-cout" inputmode="decimal" autocomplete="off" placeholder="Gratuit" value="' + esc(texteCout(a.cout)) + '"></label>' +
       '<textarea class="ma-desc" rows="4" maxlength="1000" placeholder="Horaires, adresse, conseils, liens…" aria-label="Description">' + esc(a.description || '') + '</textarea>' +
       '<div class="act-boutons" style="margin-top:0"><button type="button" class="bouton plein" data-act-sauver="' + esc(a.id) + '">Enregistrer</button>' +
       (a.modifiee ? '<button type="button" class="bouton" data-act-retablir="' + esc(a.id) + '">Rétablir l\'original</button>' : '') + '</div></div></details>';
+  }
+  // Prix d'une activité : [min, max] ↔ « 30 » ou « 20-40 »
+  function texteCout(c) { return c ? (c[0] === c[1] ? String(c[0]) : c[0] + '-' + c[1]) : ''; }
+  function lireCout(t) {
+    t = String(t || '').replace(/€/g, '').replace(/\s/g, '').replace(/,/g, '.');
+    if (!t || t === '0') return null;
+    var m = t.match(/^(\d+(?:\.\d+)?)(?:(?:-|à|a)(\d+(?:\.\d+)?))?$/i);
+    if (!m) return false;
+    var a = +m[1], b = m[2] ? +m[2] : a;
+    return [Math.min(a, b), Math.max(a, b)];
   }
   function sauverModifAct(id, bouton) {
     var f = bouton.closest('[data-modif]'), nom = (f.querySelector('.ma-nom').value || '').trim().slice(0, 60);
     var desc = (f.querySelector('.ma-desc').value || '').trim().slice(0, 1000);
     if (!nom) { toast('Le nom ne peut pas être vide'); f.querySelector('.ma-nom').focus(); return; }
+    var cout = lireCout(f.querySelector('.ma-cout').value);
+    if (cout === false) { toast('Prix non compris : écrivez 30 ou 20-40'); f.querySelector('.ma-cout').focus(); return; }
     var p = activitesPerso.filter(function (x) { return x.id === id; })[0];
-    if (p) { p.nom = nom; p.description = desc; ecrire(CLES4.perso, activitesPerso); }
+    if (p) { p.nom = nom; p.description = desc; p.cout = cout; ecrire(CLES4.perso, activitesPerso); }
     else {
       var r = activiteParId(id), o = r && (r.e._orig.activites.filter(function (x) { return x.id === id; })[0]);
       if (!o) return;
       var m = {};
       if (nom !== o.nom) m.nom = nom;
       if (desc !== (o.description || '')) m.description = desc;
+      if (JSON.stringify(cout) !== JSON.stringify(o.cout || null)) m.cout = cout;
       if (Object.keys(m).length) activitesEdit[id] = m; else delete activitesEdit[id];
       ecrire(CLES4.act, activitesEdit);
     }
@@ -3113,9 +3165,9 @@
     var f = bouton.closest('.mini-form'), champNom = f.querySelector('.mf-nom');
     var nom = (champNom.value || '').trim().slice(0, 60);
     if (!nom) { toast('Donnez un nom à l\'activité'); champNom.focus(); return; }
-    var c = nombre(f.querySelector('.mf-cout').value), j = parseInt(f.querySelector('.mf-jours').value, 10) || 0, id = 'ap-' + Date.now();
+    var c = lireCout(f.querySelector('.mf-cout').value), j = parseInt(f.querySelector('.mf-jours').value, 10) || 0, id = 'ap-' + Date.now();
     var desc = (f.querySelector('.mf-desc').value || '').trim().slice(0, 1000);
-    activitesPerso.push({ id: id, etape: eid, nom: nom, jours: j, cout: c && c > 0 ? [c, c] : null, statut: 'prevu', description: desc });
+    activitesPerso.push({ id: id, etape: eid, nom: nom, jours: j, cout: c || null, statut: 'prevu', description: desc });
     plan.activites[id] = false; // pas encore au programme : mettreDansJour l'y met, au bon jour
     ecrire(CLES4.perso, activitesPerso);
     delete ouverts['nj|' + eid + '|' + n];
@@ -3376,6 +3428,7 @@
     dico('qt', function () { return qui.taches; }, CLES2.qui, function () { return qui; }),
     liste('ur', function () { return urgence; }, CLES2.urgence),
     dico('fx', function () { return fixes; }, CLES3.fixes, function () { return fixes; }),
+    seul('doc', function () { return docLogistique(); }, function (v) { poserDoc(v); }),
     seul('bu', function () { return lire(CLES3.cible, null); }, function (v) {
       try { if (v == null) localStorage.removeItem(CLES3.cible); else localStorage.setItem(CLES3.cible, JSON.stringify(v)); } catch (e) { /* ignoré */ }
     })

@@ -762,3 +762,7 @@ i.point-resa { width: 8px !important; height: 8px !important; border-radius: 50%
 .act-modif > summary { list-style: none; cursor: pointer; display: inline-flex; min-height: 36px; align-items: center; font-size: .85rem; font-weight: 800; color: var(--primaire); }
 .act-modif > summary::-webkit-details-marker { display: none; }
 .act-modif[open] > summary { margin-bottom: 6px; }
+
+/* Doc logistique */
+.doc-apercu { border-radius: 14px; overflow: hidden; border: 1px solid var(--trait); background: #fff; margin: 12px 0 6px; }
+.doc-apercu iframe { display: block; width: 100%; height: 70vh; border: 0; }
