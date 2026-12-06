@@ -28,15 +28,16 @@
       "lat": -54.8019,
       "lng": -68.303,
       "altitude": 10,
-      "jours": 4,
+      "jours": 1,
       "hebergement": null,
-      "notes": "🇦🇷 Arrivée en Amérique du Sud. Terre de Feu, la ville la plus au sud du monde. Manchots jusqu'à fin mars environ.",
+      "notes": "🇦🇷 Arrivée en Amérique du Sud. Terre de Feu, la ville la plus au sud du monde. Manchots jusqu'à fin mars environ. 💡 Astuce : se déplacer en Uber. Jour 1 : acclimatation au décalage horaire et visite tranquille de la ville. Hébergement, options : Anum Hostel (auberge de jeunesse très bien et peu chère) ou La Vella (appartement pour une personne).",
       "activites": [
         {"id":"beagle","nom":"Canal Beagle en bateau","jours":0,"statut":"prevu","lat":-54.87,"lng":-68.15,"description":"Phare des Éclaireurs, îles aux otaries et cormorans.","cout":[50,80]},
-        {"id":"isla-martillo","nom":"Île Martillo (manchots)","jours":1,"statut":"prevu","lat":-54.908,"lng":-67.383,"description":"Colonie de manchots de Magellan et papous sur le canal Beagle, près de l'estancia Harberton. Une seule agence est autorisée à débarquer et marcher parmi les manchots : places très limitées, réserver tôt. Saison d'octobre à mars environ.","cout":[150,250]},
-        {"id":"pn-terre-de-feu","nom":"Parc national Terre de Feu","jours":1,"statut":"prevu","lat":-54.84,"lng":-68.55,"description":"Sentier côtier, Bahía Lapataia : fin de la route 3. 💡 Astuce : y aller en Uber avant l'ouverture du parc (8 h), avant que le garde prenne son poste à l'entrée. À vérifier le jour J.","cout":[35,50]},
-        {"id":"laguna-esmeralda","nom":"Laguna Esmeralda","jours":1,"statut":"suggestion","lat":-54.67,"lng":-68.15,"description":"Randonnée en tourbière jusqu'à une lagune émeraude sous un glacier.","cout":[0,20]},
-        {"id":"glaciar-martial","nom":"Glacier Martial","jours":0,"statut":"suggestion","lat":-54.78,"lng":-68.4,"description":"Montée à pied au-dessus de la ville, vue sur le canal Beagle.","cout":[0,10]}
+        {"id":"isla-martillo","nom":"Île Martillo (manchots)","jours":1,"statut":"prevu","lat":-54.908,"lng":-67.383,"description":"Colonie de manchots de Magellan et papous sur le canal Beagle, près de l'estancia Harberton. Une seule agence est autorisée à débarquer et marcher parmi les manchots : places très limitées, réserver tôt. Saison d'octobre à mars environ. 💡 Avec Piratour, on débarque sur l'île et on marche avec les manchots : prendre la sortie demi-journée.","cout":[150,250]},
+        {"id":"pn-terre-de-feu","nom":"Parc national Terre de Feu","jours":1,"statut":"prevu","lat":-54.84,"lng":-68.55,"description":"Sentier côtier, Bahía Lapataia : fin de la route 3. Randonnée jusqu'à la senda Pasca de la Isla, avec la baie Ensenada Zaratiegui. Le train est possible, mais cher. 💡 Astuce : y aller en Uber avant l'ouverture du parc (8 h), avant que le garde prenne son poste à l'entrée. À vérifier le jour J.","cout":[35,50]},
+        {"id":"laguna-esmeralda","nom":"Laguna Esmeralda","jours":1,"statut":"prevu","lat":-54.67,"lng":-68.15,"description":"Randonnée en tourbière jusqu'à une lagune émeraude, au pied du glacier Esmeralda.","cout":[0,20]},
+        {"id":"glaciar-vinciguerra","nom":"Glacier Vinciguerra et Laguna de los Témpanos","jours":1,"statut":"prevu","lat":-54.7643,"lng":-68.3013,"description":"Randonnée depuis la vallée d'Andorra jusqu'au glacier Vinciguerra, avec la Laguna de los Témpanos (lagune aux icebergs). Longue journée de marche. Le point sur la carte est le départ du sentier.","cout":[0,20]},
+        {"id":"glaciar-martial","nom":"Glacier Martial","jours":0,"statut":"suggestion","lat":-54.78,"lng":-68.4,"description":"Montée à pied au-dessus de la ville, vue sur le canal Beagle. On ne sait pas encore si on le fait. 💡 Astuce pour éviter de payer à l'entrée : aller vers le restaurant « La Cabaña Beer Point », 200 m plus bas que l'entrée officielle ; traverser le pont et tourner à gauche.","cout":[0,10]}
       ]
     },
     {
@@ -634,7 +635,7 @@
     {"id":"excursion-amantani","categorie":"activite","titre":"Excursion Uros, Amantaní et Taquile","detail":"2 jours avec nuit chez l'habitant.","etape":"puno"},
     {"id":"circuit-uyuni","categorie":"activite","titre":"Circuit 4x4 San Pedro → Sud Lípez → Uyuni (3 jours)","detail":"Agence sérieuse à San Pedro ; louer un duvet chaud.","etape":"sud-lipez"},
     {"id":"villarrica","categorie":"activite","titre":"Ascension du volcan Villarrica","detail":"Agence à Pucón, selon la météo.","etape":"pucon"},
-    {"id":"martillo","delai":90,"categorie":"activite","titre":"Île Martillo (manchots)","detail":"Une seule agence, très peu de places.","etape":"ushuaia","tot":true},
+    {"id":"martillo","delai":90,"categorie":"activite","titre":"Île Martillo (manchots)","detail":"Avec Piratour (seule agence à marcher parmi les manchots), prendre la sortie demi-journée. Très peu de places.","etape":"ushuaia","tot":true},
     {"id":"magdalena","categorie":"activite","titre":"Île Magdalena (manchots)","detail":"Bateau depuis Punta Arenas.","etape":"punta-arenas"},
     {"id":"torres-refuges","delai":150,"categorie":"activite","titre":"Torres del Paine : refuges ou campings du W","detail":"Plusieurs mois à l'avance.","etape":"torres-del-paine","tot":true},
     {"id":"torres-entree","categorie":"activite","titre":"Torres del Paine : billet d'entrée du parc","detail":"En ligne.","etape":"torres-del-paine"},
