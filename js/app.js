@@ -546,6 +546,14 @@
     var resas = reservationsTriees().filter(function (r) { return r.etape === id; });
     // Ordre fixe (prévu, option, suggestion) : les lignes ne bougent pas quand on coche
     var acts = (e.activites || []).slice().sort(function (a, b) { return (ORDRE_STATUT[a.statut] || 0) - (ORDRE_STATUT[b.statut] || 0); });
+    // Une activité marquée "avec" se range juste après celle avec laquelle elle se fait dans la même journée
+    acts.filter(function (a) { return a.avec; }).forEach(function (a) {
+      var i = acts.indexOf(a), j;
+      acts.splice(i, 1);
+      j = -1; acts.forEach(function (b, n) { if (b.id === a.avec) j = n; });
+      acts.splice(j >= 0 ? j + 1 : i, 0, a);
+    });
+    function nomActivite(id) { var r = (e.activites || []).filter(function (b) { return b.id === id; })[0]; return r ? r.nom : ''; }
 
     var html = '<div class="fiche-poignee" aria-hidden="true"></div>' +
       '<div class="fiche-tete"><span class="num" style="background:' + esc(p.couleur) + '">' + x.num + '</span>' +
@@ -560,6 +568,15 @@
       '</div>';
     if (h && h.notes) html += '<p class="petit doux">' + esc(h.notes) + '</p>';
     if (e.notes) html += '<p>📝 ' + notes(e.notes) + '</p>';
+    if (!modeProches) {
+      // Jours de rab (marge) de la section : même réglage que dans l'onglet Dates
+      var pmf = paysDe(e.pays), mf = margePays(e.pays);
+      html += '<div class="plan-marge"><div class="base" style="margin:0"><span><b>⏳ Jours de rab : ' + esc(pmf.nom) + '</b><br>' +
+        '<span class="petit doux">Ajoutés après la dernière étape de la section · météo, repos, imprévus · même réglage que l\'onglet Dates</span></span>' +
+        '<span class="compteur"><button type="button" data-marge-moins="' + esc(pmf.id) + '" aria-label="Un jour de rab en moins (' + esc(pmf.nom) + ')">−</button>' +
+        '<output aria-live="polite">' + mf + '</output>' +
+        '<button type="button" data-marge-plus="' + esc(pmf.id) + '" aria-label="Un jour de rab en plus (' + esc(pmf.nom) + ')">+</button></span></div></div>';
+    }
 
     if (e.trajet) {
       var t = e.trajet, prec = x.num > 1 ? cal.etapes[x.num - 2].etape.nom : null;
@@ -582,7 +599,7 @@
         return '<label class="case' + (ch ? '' : ' act-non') + '"><input type="checkbox" data-act="' + esc(a.id) + '"' + (ch ? ' checked' : '') + (modeProches ? ' disabled' : '') + '>' +
           '<span class="case-corps"><span class="ligne entre"><span class="nom">' + esc(a.nom) + '</span>' +
           '<span class="badge ' + esc(a.statut) + '">' + esc(STATUTS[a.statut] || a.statut) + '</span></span>' +
-          '<span class="desc"><b>' + (a.jours ? '+' + jours(a.jours) : 'Dans la journée') + (a.cout ? ' · ' + fourchette(a.cout) : '') + '</b>' +
+          '<span class="desc"><b>' + (a.jours ? '+' + jours(a.jours) : (a.avec && nomActivite(a.avec) ? 'Dans la journée, avec « ' + esc(nomActivite(a.avec)) + ' »' : 'Dans la journée')) + (a.cout ? ' · ' + fourchette(a.cout) : '') + '</b>' +
           (a.description ? ' · ' + esc(a.description) : '') + '</span></span></label>';
       }).join('') + '</div>';
     }
