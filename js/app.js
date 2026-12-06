@@ -95,6 +95,7 @@
   function sauverPlan() {
     if (modeProches) return; // lien de suivi : le plan affiché n'est pas celui de ce téléphone
     try { localStorage.setItem(CLE_PLAN, JSON.stringify(plan)); } catch (e) { /* ignoré */ }
+    apresSauvegarde();
   }
 
   function activiteChoisie(a) {
@@ -804,7 +805,7 @@
     ['activite', '🎟️', 'Billets et excursions'], ['voiture', '🚗', 'Locations de voiture'], ['hebergement', '🛏️', 'Hébergements'], ['sante', '🧪', 'Santé']
   ];
   var faits = (function () { try { return JSON.parse(localStorage.getItem(CLE_FAIT)) || {}; } catch (e) { return {}; } })();
-  function sauverFaits() { try { localStorage.setItem(CLE_FAIT, JSON.stringify(faits)); } catch (e) { /* ignoré */ } }
+  function sauverFaits() { try { localStorage.setItem(CLE_FAIT, JSON.stringify(faits)); } catch (e) { /* ignoré */ } apresSauvegarde(); }
 
   function listeAFaire() {
     var cal = calendrier(), auj = aujourdhui();
@@ -1940,6 +1941,9 @@
         ['#bilan', '🏆', 'Le voyage en chiffres', 'Kilomètres, altitude, transports, budget, meilleures journées']
       ]]
     ];
+    $('#carte-sync').innerHTML = sync.token && !sync.aChanger
+      ? '<div class="bloc ligne entre"><span><b>🔄 Synchronisation active</b><br><span class="petit doux">Connecté en tant que ' + esc(sync.nom) + '</span></span><button type="button" class="bouton-lien" data-sync="deconnexion">Se déconnecter</button></div>'
+      : '<div class="bloc ligne entre"><span><b>🔄 Synchronisation</b><br><span class="petit doux">Partagez dates, activités et cases cochées entre vos téléphones</span></span><button type="button" class="bouton plein" data-sync="ouvrir">Se connecter</button></div>';
     function bouton(id, ico, titre, sous) {
       return '<button type="button" id="' + id + '"><span class="ico" aria-hidden="true">' + ico + '</span><span><b>' + esc(titre) + '</b><span class="petit doux">' + esc(sous) + '</span></span></button>';
     }
@@ -2335,7 +2339,7 @@
 
   function evenements() {
     document.addEventListener('click', function (ev) {
-      var c = ev.target.closest('[data-fiche],[data-fermer],[data-carte],[data-moins],[data-plus],[data-marge-moins],[data-marge-plus],[data-copier],[data-filtre],[data-section],[data-aller-section],#plan-copier,#plan-reset,#bouton-activites,#bouton-ensemble,#bouton-hors-ligne,#bouton-position,#afaire-masquer,#partager,#agenda,#sauvegarder,#taux-maj,#depenses-copier,#journal-copier,#bagages-vider,[data-devise],[data-suppr-depense],[data-suppr-bagage],[data-journal-modifier],[data-journal-supprimer],[data-qui],[data-filtre-qui],[data-decision],[data-scenario-charger],[data-scenario-supprimer],[data-suppr-urgence],[data-pays-ouvrir],[data-devise-ouvrir],#scenario-enregistrer,#decisions-copier,[data-recaler],[data-fixer],[data-defixer],#hl-carte,#hl-meteo,#lien-proches');
+      var c = ev.target.closest('[data-fiche],[data-fermer],[data-carte],[data-moins],[data-plus],[data-marge-moins],[data-marge-plus],[data-copier],[data-filtre],[data-section],[data-sync],[data-aller-section],#plan-copier,#plan-reset,#bouton-activites,#bouton-ensemble,#bouton-hors-ligne,#bouton-position,#afaire-masquer,#partager,#agenda,#sauvegarder,#taux-maj,#depenses-copier,#journal-copier,#bagages-vider,[data-devise],[data-suppr-depense],[data-suppr-bagage],[data-journal-modifier],[data-journal-supprimer],[data-qui],[data-filtre-qui],[data-decision],[data-scenario-charger],[data-scenario-supprimer],[data-suppr-urgence],[data-pays-ouvrir],[data-devise-ouvrir],#scenario-enregistrer,#decisions-copier,[data-recaler],[data-fixer],[data-defixer],#hl-carte,#hl-meteo,#lien-proches');
       if (!c) return;
       if (c.hasAttribute('data-recaler')) { recaler(c.getAttribute('data-recaler')); return; }
       if (c.hasAttribute('data-fixer')) {
@@ -2634,8 +2638,192 @@
     reseau();
   }
 
+  /* ---------- Synchronisation entre téléphones (Supabase) ----------
+     Chaque réglage (date de départ, jours, activités, marges, cases cochées) est une entrée
+     { v: valeur, t: heure de modification }. Pour chaque entrée, la modification la plus récente gagne.
+     On se connecte avec un profil (Marine ou Guilhem) et un code PIN. Le PIN de départ est 0000 :
+     il doit être changé à la première connexion. Sans connexion, l'appli reste utilisable sur ce téléphone seul. */
+  var SYNC_BASE = 'https://fojkfobtzuihxpgndshl.supabase.co/rest/v1/rpc/';
+  var SYNC_CLE = 'sb_publishable_btu390IQcnJaJMPiiUCBSw_w3mYZPk4';
+  var CLE_SYNC = 'voyage-sync-v2';
+  var PROFILS = ['Marine', 'Guilhem'];
+  var GROUPES = { j: 'jours', a: 'activites', m: 'marges' };
+  var sync = (function () {
+    try { var s = JSON.parse(localStorage.getItem(CLE_SYNC)); if (s && typeof s === 'object') return { token: s.token || null, nom: s.nom || null, aChanger: !!s.aChanger, ts: s.ts || {} }; } catch (e) { /* ignoré */ }
+    return { token: null, nom: null, aChanger: false, ts: {} };
+  })();
+  var precedent = null, syncEnCours = false, syncRejouer = false, minuterieSync = null;
+
+  function sauverSync() { try { localStorage.setItem(CLE_SYNC, JSON.stringify(sync)); } catch (e) { /* ignoré */ } }
+
+  function aplatir() {
+    var o = {};
+    if (plan.debut) o.debut = plan.debut;
+    Object.keys(GROUPES).forEach(function (c) {
+      Object.keys(plan[GROUPES[c]]).forEach(function (k) { o[c + ':' + k] = plan[GROUPES[c]][k]; });
+    });
+    Object.keys(faits).forEach(function (k) { o['f:' + k] = faits[k]; });
+    return o;
+  }
+
+  function marquerModifs() {
+    var maintenant = Date.now(), cur = aplatir(), prec = precedent || {};
+    Object.keys(cur).forEach(function (k) { if (prec[k] !== cur[k]) sync.ts[k] = maintenant; });
+    Object.keys(prec).forEach(function (k) { if (!(k in cur)) sync.ts[k] = maintenant; });
+    precedent = cur;
+    sauverSync();
+  }
+
+  function entreesSync() {
+    var cur = aplatir(), o = {};
+    Object.keys(sync.ts).forEach(function (k) { o[k] = { v: k in cur ? cur[k] : null, t: sync.ts[k] }; });
+    Object.keys(cur).forEach(function (k) { if (!(k in o)) o[k] = { v: cur[k], t: 0 }; });
+    return o;
+  }
+
+  function appliquerSync(distant) {
+    var change = false;
+    Object.keys(distant || {}).forEach(function (k) {
+      var r = distant[k];
+      if (!r || typeof r.t !== 'number' || r.t <= (sync.ts[k] || 0)) return;
+      var i = k.indexOf(':'), g = i < 0 ? k : k.slice(0, i), id = k.slice(i + 1), v = r.v;
+      if (g === 'debut') {
+        if ((plan.debut || null) !== (v || null)) { plan.debut = v || null; change = true; }
+      } else {
+        var carte_ = g === 'f' ? faits : (GROUPES[g] ? plan[GROUPES[g]] : null);
+        if (!carte_) return;
+        if (v === null || v === undefined) { if (id in carte_) { delete carte_[id]; change = true; } }
+        else if (carte_[id] !== v) { carte_[id] = v; change = true; }
+      }
+      sync.ts[k] = r.t;
+    });
+    precedent = aplatir();
+    sauverSync();
+    if (change) {
+      try { localStorage.setItem(CLE_PLAN, JSON.stringify(plan)); localStorage.setItem(CLE_FAIT, JSON.stringify(faits)); } catch (e) { /* ignoré */ }
+      if (donnees) afficherVue();
+    }
+  }
+
+  function appelSync(fonction, corps) {
+    return fetch(SYNC_BASE + fonction, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: SYNC_CLE },
+      body: JSON.stringify(corps)
+    }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.status === 204 ? null : r.json(); });
+  }
+
+  function deconnecter() {
+    sync.token = null; sync.nom = null; sync.aChanger = false;
+    sauverSync();
+    if (donnees) rendrePlus();
+  }
+
+  function synchroniser() {
+    if (!sync.token || sync.aChanger || navigator.onLine === false) return;
+    if (syncEnCours) { syncRejouer = true; return; }
+    syncEnCours = true;
+    appelSync('sync_voyage', { p_token: sync.token, p_patch: entreesSync() })
+      .then(function (rep) {
+        if (rep && rep.ok) appliquerSync(rep.donnees);
+        else if (rep && rep.erreur === 'session') { deconnecter(); toast('Session expirée : reconnectez-vous'); ouvrirConnexion(); }
+        else if (rep && rep.erreur === 'pin') { sync.aChanger = true; sauverSync(); ouvrirConnexion(); }
+      })
+      .catch(function () { /* hors ligne : on réessaiera */ })
+      .then(function () {
+        syncEnCours = false;
+        if (syncRejouer) { syncRejouer = false; synchroniser(); }
+      });
+  }
+
+  function apresSauvegarde() {
+    marquerModifs();
+    if (!sync.token) return;
+    clearTimeout(minuterieSync);
+    minuterieSync = setTimeout(synchroniser, 400);
+  }
+
+  /* Fenêtre de connexion : choix du profil + PIN, puis changement du PIN la première fois */
+  var connexionIgnoree = false;
+  function ouvrirConnexion() {
+    var d = $('#connexion');
+    if (!d) return;
+    rendreConnexion();
+    if (!d.open) { try { d.showModal(); } catch (e) { d.setAttribute('open', ''); } }
+  }
+  function fermerConnexion() { var d = $('#connexion'); if (d && d.open) d.close(); }
+  function rendreConnexion(msg, profil) {
+    var c = $('#connexion-contenu');
+    if (!c) return;
+    var erreur = msg ? '<p class="msg-erreur" role="alert">' + esc(msg) + '</p>' : '';
+    if (sync.token && sync.aChanger) {
+      c.innerHTML = '<h2>Nouveau code PIN</h2>' +
+        '<p class="doux petit">Bonjour ' + esc(sync.nom) + ' ! Choisissez un code PIN à 4 chiffres (pas 0000). Vous l\'utiliserez pour vous reconnecter.</p>' +
+        '<label class="champ">Nouveau PIN<input id="pin-nouveau" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="new-password"></label>' +
+        '<label class="champ">Répétez le PIN<input id="pin-repete" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="new-password"></label>' +
+        erreur + '<div class="ligne boutons-form"><button type="button" class="bouton plein" data-sync="valider-pin">Enregistrer</button></div>';
+      return;
+    }
+    var choix = profil || PROFILS[0];
+    c.innerHTML = '<h2>Synchroniser nos téléphones</h2>' +
+      '<p class="doux petit">Connectez-vous pour partager dates, activités et cases cochées. Premier code PIN : 0000, à changer ensuite.</p>' +
+      '<div class="profils" role="group" aria-label="Profil">' + PROFILS.map(function (n) {
+        return '<button type="button" class="puce" aria-pressed="' + (n === choix) + '" data-sync="profil" data-nom="' + esc(n) + '">' + esc(n) + '</button>';
+      }).join('') + '</div>' +
+      '<label class="champ">Code PIN<input id="pin-saisie" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="current-password" data-nom="' + esc(choix) + '"></label>' +
+      erreur + '<div class="ligne boutons-form"><button type="button" class="bouton plein" data-sync="connexion">Se connecter</button>' +
+      '<button type="button" class="bouton-lien" data-sync="plus-tard">Plus tard</button></div>';
+  }
+  function actionSync(a, el) {
+    if (a === 'profil') { rendreConnexion(null, el.getAttribute('data-nom')); return; }
+    if (a === 'plus-tard') { connexionIgnoree = true; fermerConnexion(); return; }
+    if (a === 'ouvrir') { connexionIgnoree = false; ouvrirConnexion(); return; }
+    if (a === 'deconnexion') {
+      var t = sync.token;
+      if (t) appelSync('voyage_deconnexion', { p_token: t }).catch(function () { /* ignoré */ });
+      deconnecter(); toast('Déconnecté : plus de synchronisation sur ce téléphone');
+      return;
+    }
+    if (a === 'connexion') {
+      var pin = $('#pin-saisie').value, nom = $('#pin-saisie').getAttribute('data-nom');
+      if (!/^[0-9]{4}$/.test(pin)) { rendreConnexion('Le PIN contient 4 chiffres.', nom); return; }
+      appelSync('voyage_connexion', { p_nom: nom, p_pin: pin }).then(function (r) {
+        if (r && r.ok) {
+          sync.token = r.token; sync.nom = r.nom; sync.aChanger = !!r.doit_changer;
+          sauverSync();
+          if (sync.aChanger) { rendreConnexion(); return; }
+          fermerConnexion(); toast('Synchronisation activée ✓'); if (donnees) rendrePlus(); synchroniser();
+        } else if (r && r.erreur === 'bloque') rendreConnexion('Trop d\'essais. Réessayez dans ' + r.minutes + ' min.', nom);
+        else rendreConnexion('PIN incorrect' + (r && typeof r.restant === 'number' ? ' (' + pluriel(r.restant, 'essai') + ' restant' + (r.restant > 1 ? 's' : '') + ')' : '') + '.', nom);
+      }).catch(function () { rendreConnexion('Pas de réseau : réessayez plus tard.', nom); });
+      return;
+    }
+    if (a === 'valider-pin') {
+      var n1 = $('#pin-nouveau').value, n2 = $('#pin-repete').value;
+      if (!/^[0-9]{4}$/.test(n1)) { rendreConnexion('Le PIN contient 4 chiffres.'); return; }
+      if (n1 === '0000') { rendreConnexion('Choisissez un PIN différent de 0000.'); return; }
+      if (n1 !== n2) { rendreConnexion('Les deux PIN ne sont pas identiques.'); return; }
+      appelSync('voyage_changer_pin', { p_token: sync.token, p_nouveau: n1 }).then(function (r) {
+        if (r && r.ok) { sync.aChanger = false; sauverSync(); fermerConnexion(); toast('PIN enregistré, synchronisation activée ✓'); if (donnees) rendrePlus(); synchroniser(); }
+        else if (r && r.erreur === 'session') { deconnecter(); rendreConnexion('Session expirée, reconnectez-vous.'); }
+        else rendreConnexion('PIN refusé : 4 chiffres, différent de 0000.');
+      }).catch(function () { rendreConnexion('Pas de réseau : réessayez plus tard.'); });
+    }
+  }
+
+  function demarrerSync() {
+    precedent = aplatir();
+    // Pas connecté, ou PIN encore à changer : on propose la fenêtre de connexion (« Plus tard » la ferme)
+    if (!sync.token || sync.aChanger) setTimeout(function () { if (!connexionIgnoree) ouvrirConnexion(); }, 700);
+    synchroniser();
+    setInterval(function () { if (!document.hidden) synchroniser(); }, 10000);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) synchroniser(); });
+    window.addEventListener('online', synchroniser);
+  }
+
   /* ---------- Démarrage ---------- */
   function demarrer() {
+    demarrerSync();
     evenements();
     fetch('data/voyage.json', { cache: 'no-cache' })
       .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })

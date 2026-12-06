@@ -579,3 +579,13 @@ i.point-resa { width: 8px !important; height: 8px !important; border-radius: 50%
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+/* ---------- Connexion / synchronisation ---------- */
+.connexion { margin: auto; border-radius: 22px; max-width: 420px; }
+.connexion h2 { margin: 12px 0 6px; font-size: 1.25rem; }
+.profils { display: flex; gap: 8px; margin: 12px 0; }
+.connexion .champ { margin: 10px 0; }
+.connexion .champ input { font-size: 1.4rem; letter-spacing: .4em; text-align: center; }
+.msg-erreur { margin: 8px 0 0; padding: 8px 10px; border-radius: 10px; background: var(--alerte-fond); color: var(--alerte); font-weight: 700; font-size: .9rem; }
+.boutons-form { gap: 12px; margin-top: 14px; justify-content: space-between; }
+.bouton-lien { background: none; border: 0; padding: 8px 4px; color: var(--primaire); font-weight: 700; text-decoration: underline; cursor: pointer; }
