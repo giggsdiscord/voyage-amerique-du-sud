@@ -2179,7 +2179,7 @@
     perou: { nom: 'Pérou', couleur: '#c8102e', etiquette: [-6.6, -74.4] },
     bolivie: { nom: 'Bolivie', couleur: '#2e7d32', etiquette: [-16.8, -64.6] },
     chili: { nom: 'Chili', couleur: '#1565c0', etiquette: [-24.5, -69.6] },
-    argentine: { nom: 'Argentine', couleur: '#4a90c2', etiquette: [-35.5, -65] }
+    argentine: { nom: 'Argentine', couleur: '#8e24aa', etiquette: [-35.5, -65] }
   };
   function dessinerFrontieres() {
     carte.createPane('frontieres').style.zIndex = 350;
