@@ -772,3 +772,15 @@ i.point-resa { width: 8px !important; height: 8px !important; border-radius: 50%
 .parcours { margin: 0 0 10px; }
 .parcours > summary { cursor: pointer; font-weight: 800; color: var(--primaire); min-height: 36px; display: flex; align-items: center; }
 .parc-etape { display: flex; gap: 10px; margin: 8px 0; font-size: .875rem; }
+.picto-trace { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 9px; background: #fff; border: 3px solid; font-size: .85rem; line-height: 1; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+.picto-trace small { font-size: .55rem; font-weight: 900; }
+.fleche-trace { display: grid; place-items: center; width: 18px; height: 18px; font-size: 14px; line-height: 1; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 2px #fff; }
+.legende.legende-trek { display: flex; flex-direction: column; gap: 3px; max-width: 230px; }
+.cles-trek { display: grid; grid-template-columns: auto auto; gap: 2px 10px; }
+.legende-trek .jours-trek { display: flex; gap: 3px; margin-bottom: 3px; }
+.legende-trek button { min-width: 32px; min-height: 30px; padding: 2px 6px; border-radius: 8px; border: 1px solid var(--trait); background: var(--surface-2); color: var(--encre); font-weight: 800; cursor: pointer; }
+.legende-trek button[aria-pressed="true"] { background: var(--primaire); color: var(--primaire-encre); border-color: transparent; }
+.legende-trek span { display: flex; align-items: center; gap: 6px; }
+.legende-trek i.trait { display: inline-block; width: 22px; height: 0; border-radius: 0; background: none; margin: 0; }
+.mode-trek .leaflet-bottom.leaflet-left .legende, .mode-trek .leaflet-tooltip.etiquette { display: none; }
+.mode-trek .point-activite { transform: scale(.6); opacity: .85; }

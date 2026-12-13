@@ -2094,6 +2094,7 @@
 
     coucheActivites = L.layerGroup();
     coucheParcours = L.layerGroup();
+    parcoursCarte = [];
     cal.etapes.forEach(function (x) {
       var e = x.etape, p = paysDe(e.pays);
       var m = L.marker([e.lat, e.lng], {
@@ -2105,7 +2106,7 @@
       marqueurs[e.id] = m;
 
       (e.activites || []).forEach(function (a) {
-        if (a.parcours) dessinerParcours(e, a);
+        if (a.parcours) parcoursCarte.push({ e: e, a: a });
         if (typeof a.lat !== 'number') return;
         var coul = activiteChoisie(a) ? '#2f7a45' : (a.statut === 'suggestion' ? '#6d4ea0' : '#c08a12');
         L.marker([a.lat, a.lng], {
@@ -2116,6 +2117,7 @@
       });
     });
     coucheActivites.addTo(carte);
+    dessinerParcours();
 
     // Les noms des points d'intérêt s'affichent dès qu'on zoome un peu.
     function etiquettes() {
@@ -2126,6 +2128,7 @@
       majParcours();
     }
     carte.on('zoomend', etiquettes);
+    carte.on('moveend', majParcours);
 
     var legende = L.control({ position: 'bottomleft' });
     legende.onAdd = function () {
@@ -2566,7 +2569,11 @@
         fermerFiche(); location.hash = '#carte';
         setTimeout(function () {
           if (!carte || !rp) return;
-          carte.fitBounds(rp.a.parcours.map(function (p) { return p.point; }), { padding: [30, 30], maxZoom: 12 });
+          // de la place en haut pour les boutons et en bas pour la légende, sans dézoomer au point de cacher les tracés
+          var zone = L.latLngBounds(rp.a.parcours.map(function (p) { return p.point; }));
+          var z = Math.max(9, Math.min(12, carte.getBoundsZoom(zone, false, L.point(40, 260))));
+          carte.setView(zone.getCenter(), z, { animate: false });
+          carte.panBy([0, 25], { animate: false });
           majParcours();
         }, 120);
       }
@@ -3117,7 +3124,11 @@
   }
 
   /* Parcours détaillé d'une activité (trek) : ses étapes jour par jour, tracées sur la carte */
-  var TRACES = { marche: { color: '#e8590c', weight: 4 }, voiture: { color: '#495057', weight: 3, dashArray: '8 7' }, bateau: { color: '#1c7ed6', weight: 4, dashArray: '2 8' } };
+  var TRACES = { marche: { color: '#e8590c', weight: 4 }, voiture: { weight: 4, dashArray: '9 6' }, bateau: { color: '#1c7ed6', weight: 4, dashArray: '2 8' } };
+  var COULEURS_VOITURE = ['#7b2cbf', '#c2185b', '#00796b', '#5d4037']; // une couleur de voiture par jour
+  var ICONES_MODE = { marche: '🥾', voiture: '🚗', bateau: '⛵' };
+  function couleurVoiture(jour) { return COULEURS_VOITURE[(jour - 1) % COULEURS_VOITURE.length]; }
+  var parcoursCarte = [], jourParcours = 0, legendeParcours = null; // jourParcours 0 = tous les jours
   function htmlParcours(e, a) {
     if (!a.parcours) return '';
     var ko = 'parc|' + a.id, jour = 0, h = '';
@@ -3126,25 +3137,90 @@
       h += '<div class="parc-etape"><span class="point-parcours">' + (i + 1) + '</span><div><b>' + esc(p.titre) + '</b><br>' + esc(p.texte) + '</div></div>';
     });
     return '<details class="parcours" data-ouvert="' + esc(ko) + '"' + (ouverts[ko] ? ' open' : '') + '><summary>🥾 Parcours en ' + a.parcours.length + ' étapes</summary>' + h +
-      '<p class="petit doux">Sur la carte : orange = à pied, gris pointillé = voiture, bleu pointillé = catamaran. Tracé indicatif (OpenStreetMap).</p></details>' +
+      '<p class="petit doux">Sur la carte : 🥾 orange = à pied, 🚗 tirets = voiture (une couleur par jour), ⛵ bleu pointillé = catamaran. Tracé indicatif (OpenStreetMap).</p></details>' +
       '<button type="button" class="bouton" data-parcours="' + esc(e.id + '|' + a.id) + '">🗺️ Voir le tracé sur la carte</button>';
   }
-  function dessinerParcours(e, a) {
-    a.parcours.forEach(function (p, i) {
-      var bulle = '<b>' + (i + 1) + '. ' + esc(p.titre) + '</b><br><span>' + esc(a.nom) + ' · jour ' + p.jour + '</span><br><button class="bouton" data-fiche="' + esc(e.id) + '">Voir l\'étape</button>';
-      p.traces.forEach(function (t) {
-        L.polyline(t.pts, { color: '#fff', weight: TRACES[t.mode].weight + 3, opacity: .8, interactive: false }).addTo(coucheParcours);
-        L.polyline(t.pts, TRACES[t.mode]).bindPopup(bulle).addTo(coucheParcours);
+  // Point et direction (en degrés, depuis le nord) à une fraction de la longueur d'un tracé
+  function surTrace(pts, part) {
+    var xy = pts.map(function (p) { return [p[1] * Math.cos(p[0] * Math.PI / 180), p[0]]; });
+    var longs = xy.slice(1).map(function (q, i) { return Math.hypot(q[0] - xy[i][0], q[1] - xy[i][1]); });
+    var reste = part * longs.reduce(function (s, v) { return s + v; }, 0), i = 0;
+    while (i < longs.length - 1 && reste > longs[i]) reste -= longs[i++];
+    var f = longs[i] ? Math.min(1, reste / longs[i]) : 0;
+    // direction lissée : entre deux points un peu avant et un peu après
+    var a = xy[Math.max(0, i - 3)], b = xy[Math.min(xy.length - 1, i + 4)];
+    return { point: [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * f, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * f],
+      angle: Math.atan2(b[0] - a[0], b[1] - a[1]) * 180 / Math.PI };
+  }
+  function longueurKm(pts) {
+    return pts.slice(1).reduce(function (s, p, i) { return s + Math.hypot((p[0] - pts[i][0]) * 111, (p[1] - pts[i][1]) * 111 * Math.cos(p[0] * Math.PI / 180)); }, 0);
+  }
+  function pictoTrace(point, html, taille, bulle, z) {
+    L.marker(point, { keyboard: false, zIndexOffset: z, icon: L.divIcon({ className: '', html: html, iconSize: [taille, taille], iconAnchor: [taille / 2, taille / 2] }) })
+      .bindPopup(bulle).addTo(coucheParcours);
+  }
+  function dessinerParcours() {
+    coucheParcours.clearLayers();
+    var lignes = [];
+    parcoursCarte.forEach(function (x) {
+      x.a.parcours.forEach(function (p, i) {
+        if (jourParcours && p.jour !== jourParcours) return;
+        var bulle = '<b>' + (i + 1) + '. ' + esc(p.titre) + '</b><br><span>' + esc(x.a.nom) + ' · jour ' + p.jour + '</span><br><button class="bouton" data-fiche="' + esc(x.e.id) + '">Voir l\'étape</button>';
+        p.traces.forEach(function (t) { lignes.push({ t: t, jour: p.jour, bulle: bulle }); });
+        pictoTrace(p.point, '<span class="point-parcours" title="' + (i + 1) + '. ' + esc(p.titre) + '">' + (i + 1) + '</span>', 22, bulle, 2000);
       });
-      L.marker(p.point, { title: (i + 1) + '. ' + p.titre, zIndexOffset: 1000, icon: L.divIcon({ className: '', html: '<span class="point-parcours">' + (i + 1) + '</span>', iconSize: [22, 22], iconAnchor: [11, 11] }) })
-        .bindPopup(bulle).addTo(coucheParcours);
+    });
+    // les routes d'abord, pour que les sentiers et le bateau restent visibles par-dessus
+    lignes.sort(function (x, y) { return (x.t.mode === 'voiture' ? 0 : 1) - (y.t.mode === 'voiture' ? 0 : 1); });
+    lignes.forEach(function (x) {
+      var mode = x.t.mode, style = Object.assign({}, TRACES[mode]), km = longueurKm(x.t.pts);
+      if (mode === 'voiture') style.color = couleurVoiture(x.jour);
+      L.polyline(x.t.pts, { color: '#fff', weight: style.weight + 3, opacity: .85, interactive: false }).addTo(coucheParcours);
+      L.polyline(x.t.pts, style).bindPopup(x.bulle).addTo(coucheParcours);
+      if (km > 2.5) (km > 25 ? [.2, .45, .8] : [.3, .75]).forEach(function (part) {
+        var s = surTrace(x.t.pts, part);
+        pictoTrace(s.point, '<span class="fleche-trace" style="color:' + style.color + ';transform:rotate(' + Math.round(s.angle) + 'deg)">▲</span>', 18, x.bulle, 500);
+      });
+      var m = surTrace(x.t.pts, km > 25 ? .63 : .52);
+      pictoTrace(m.point, '<span class="picto-trace" style="border-color:' + style.color + '">' + ICONES_MODE[mode] + (mode === 'voiture' ? '<small style="color:' + style.color + '">J' + x.jour + '</small>' : '') + '</span>', 28, x.bulle, 1000);
     });
   }
-  // Les tracés n'apparaissent que de près (et avec les centres d'intérêt affichés)
+  // Légende du trek, avec le choix du jour affiché
+  function creerLegendeParcours() {
+    var c = L.control({ position: 'bottomright' });
+    c.onAdd = function () {
+      var d = L.DomUtil.create('div', 'legende legende-trek'), jrs = [];
+      parcoursCarte.forEach(function (x) { x.a.parcours.forEach(function (p) { if (jrs.indexOf(p.jour) < 0) jrs.push(p.jour); }); });
+      function trait(couleur, forme) { return '<i class="trait" style="border-top:4px ' + forme + ' ' + couleur + '"></i>'; }
+      d.innerHTML = '<b>Trek : quel jour ?</b><div class="jours-trek">' + [0].concat(jrs).map(function (j) {
+          return '<button type="button" data-jour-trek="' + j + '" aria-pressed="' + (j === jourParcours) + '">' + (j ? 'J' + j : 'Tous') + '</button>';
+        }).join('') + '</div>' +
+        '<div class="cles-trek"><span>🥾 ' + trait(TRACES.marche.color, 'solid') + 'À pied</span><span>⛵ ' + trait(TRACES.bateau.color, 'dotted') + 'Catamaran</span>' +
+        jrs.map(function (j) { return '<span>🚗 ' + trait(couleurVoiture(j), 'dashed') + 'J' + j + '</span>'; }).join('') + '</div>' +
+        '<span class="sens">▲ sens de l\'aller</span>';
+      L.DomEvent.disableClickPropagation(d);
+      d.addEventListener('click', function (ev) {
+        var b = ev.target.closest('[data-jour-trek]');
+        if (!b) return;
+        jourParcours = +b.getAttribute('data-jour-trek');
+        d.querySelectorAll('[data-jour-trek]').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+        dessinerParcours();
+      });
+      return d;
+    };
+    return c;
+  }
+  // Les tracés et leur légende n'apparaissent que de près, sur le secteur du trek (et avec les centres d'intérêt affichés)
   function majParcours() {
-    if (!carte || !coucheParcours) return;
-    var voir = carte.getZoom() >= 9 && carte.hasLayer(coucheActivites);
-    if (voir) coucheParcours.addTo(carte); else carte.removeLayer(coucheParcours);
+    if (!carte || !coucheParcours || !parcoursCarte.length) return;
+    var zone = L.latLngBounds([].concat.apply([], parcoursCarte.map(function (x) { return x.a.parcours.map(function (p) { return p.point; }); })));
+    var voir = carte.getZoom() >= 9 && carte.hasLayer(coucheActivites) && carte.getBounds().intersects(zone);
+    if (voir) { coucheParcours.addTo(carte); if (!legendeParcours) legendeParcours = creerLegendeParcours().addTo(carte); }
+    else {
+      carte.removeLayer(coucheParcours);
+      if (legendeParcours) { legendeParcours.remove(); legendeParcours = null; }
+    }
+    carte.getContainer().classList.toggle('mode-trek', voir);
   }
 
   /* Une activité du programme : poignée ≡ pour la glisser, toucher pour lire, changer de jour ou retirer */
