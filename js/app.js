@@ -2458,7 +2458,7 @@
         }
         apresSauvegarde(); rendreLogistique(); toast(c.getAttribute('data-doc') === 'retirer' ? 'Lien retiré' : 'Document lié ✓'); return;
       }
-      if (c.hasAttribute('data-act-retablir')) { delete activitesEdit[c.getAttribute('data-act-retablir')]; ecrire(CLES4.act, activitesEdit); delete ouverts['modif|' + c.getAttribute('data-act-retablir')]; injecter(); rafraichir(); toast('Texte d’origine rétabli'); return; }
+      if (c.hasAttribute('data-act-retablir')) { var rid = c.getAttribute('data-act-retablir'); changerDuree(rid, function () { delete activitesEdit[rid]; ecrire(CLES4.act, activitesEdit); }); delete ouverts['modif|' + rid]; rafraichir(); toast('Texte d’origine rétabli'); return; }
       if (c.hasAttribute('data-creer-jour')) { creerDansJour(c.getAttribute('data-etape'), +c.getAttribute('data-creer-jour'), c); return; }
       if (c.hasAttribute('data-idee')) { ideeDansJour(c.getAttribute('data-idee'), +c.getAttribute('data-idee-jour')); return; }
       if (c.hasAttribute('data-jour-ajout')) {
@@ -2823,6 +2823,29 @@
     if (a.jour) return [a.jour, 100 + idx];
     return null;
   }
+  /* Une activité de plusieurs jours (trek…) est rangée à son premier jour et couvre les suivants. */
+  function duree(a) { return Math.max(1, a.jours || 0); }
+  // couvert[n] : le jour n+1 est occupé par une activité retenue (le jour même ou commencée avant)
+  function couverture(jr) {
+    var c = jr.map(function () { return false; });
+    jr.forEach(function (l, n) {
+      l.filter(activiteChoisie).forEach(function (a) { for (var k = 0; k < duree(a) && n + k < c.length; k++) c[n + k] = true; });
+    });
+    return c;
+  }
+  // Blocs affichés : un jour seul, ou les jours qu'une activité longue réunit
+  function blocsDe(jr) {
+    var blocs = [], n = 0, m, fin;
+    while (n < jr.length) {
+      fin = n;
+      for (m = n; m <= fin && m < jr.length; m++) jr[m].filter(activiteChoisie).forEach(function (a) { fin = Math.max(fin, m + duree(a) - 1); });
+      fin = Math.min(fin, jr.length - 1);
+      blocs.push({ debut: n + 1, nb: fin - n + 1 });
+      n = fin + 1;
+    }
+    return blocs;
+  }
+  function blocDuJour(P, N) { return P.blocs.filter(function (b) { return N >= b.debut && N < b.debut + b.nb; })[0]; }
   // Jours de l'étape (tableaux d'activités dans l'ordre) + activités pas encore placées
   function programme(e, D) {
     var jr = [], libres = [], i;
@@ -2832,18 +2855,25 @@
       if (p && p[0] >= 1 && p[0] <= D) jr[p[0] - 1].push({ a: a, o: p[1], idx: idx }); else libres.push(a);
     });
     jr = jr.map(function (l) { return l.sort(function (x, y) { return x.o - y.o || x.idx - y.idx; }).map(function (z) { return z.a; }); });
-    // Une activité retenue d'un jour ou plus, jamais placée à la main, occupe d'office un jour libre (de préférence après J1, jour d'arrivée)
-    libres = libres.filter(function (a) {
-      if (!((a.jours || 0) >= 1) || !activiteChoisie(a) || prog[clePg(e, a)]) return true;
-      var vides = [];
-      jr.forEach(function (l, n) { if (!l.some(activiteChoisie)) vides.push(n); });
-      var n = vides.filter(function (k) { return k > 0; })[0];
-      if (n === undefined) n = vides[0];
-      if (n === undefined) return true;
+    // Une activité retenue d'un jour ou plus, jamais placée à la main, occupe d'office des jours libres (de préférence après J1, jour d'arrivée). Les plus longues d'abord.
+    var auto = libres.filter(function (a) { return (a.jours || 0) >= 1 && activiteChoisie(a) && !prog[clePg(e, a)]; })
+      .sort(function (a, b) { return b.jours - a.jours; });
+    auto.forEach(function (a) {
+      var c = couverture(jr), suite = [], seuls = [], n, k;
+      for (n = 0; n < D; n++) {
+        if (c[n]) continue;
+        seuls.push(n);
+        for (k = 1; k < a.jours && n + k < D && !c[n + k]; k++);
+        if (k === a.jours) suite.push(n);
+      }
+      var choix = suite.length ? suite : seuls;
+      n = choix.filter(function (x) { return x > 0; })[0];
+      if (n === undefined) n = choix[0];
+      if (n === undefined) return;
       jr[n].push(a);
-      return false;
+      libres.splice(libres.indexOf(a), 1);
     });
-    return { jours: jr, libres: libres };
+    return { jours: jr, libres: libres, couvert: couverture(jr), blocs: blocsDe(jr) };
   }
   function renumeroter(e, jour, liste) {
     liste.forEach(function (a, n) { prog[clePg(e, a)] = [jour, n + 1]; });
@@ -2879,8 +2909,6 @@
       if (p && p[0] >= depuis) prog[clePg(e, a)] = [p[0] + delta, p[1]];
     });
   }
-  // Un jour est « vide » s'il n'a aucune activité au programme
-  function jourVide(l) { return !l || !l.some(activiteChoisie); }
   // Fige les places calculées d'office : avant une modification, chaque activité garde le jour où on la voit
   function figer(e) {
     programme(e, joursTotal(e)).jours.forEach(function (l, n) { renumeroter(e, n + 1, l); });
@@ -2888,8 +2916,8 @@
   // Un jour de moins : on supprime un jour vide (celui voulu, sinon le dernier jour vide) et la suite remonte
   function retirerUnJour(e, Dancien, prefere) {
     var P = programme(e, Dancien), cible = 0, i;
-    if (prefere >= 1 && prefere <= Dancien && jourVide(P.jours[prefere - 1])) cible = prefere;
-    else for (i = Dancien; i >= 1; i--) if (jourVide(P.jours[i - 1])) { cible = i; break; }
+    if (prefere >= 1 && prefere <= Dancien && !P.couvert[prefere - 1]) cible = prefere;
+    else for (i = Dancien; i >= 1; i--) if (!P.couvert[i - 1]) { cible = i; break; }
     if (!cible) return;
     P.jours[cible - 1].forEach(function (a) { prog[clePg(e, a)] = [0, 0]; });
     decalerJours(e, cible + 1, -1);
@@ -2910,6 +2938,7 @@
       var pa = (e.activites || []).filter(function (b) { return b.id === a.avec; })[0], pp = pa && placement(e, pa, indexAct(e, pa));
       if (pp && pp[0] <= D) jour = pp[0];
     }
+    else if (a.jours > 1) jour = Math.max(1, D - a.jours + 1);
     P = programme(e, D);
     P.jours[jour - 1].push(a);
     renumeroter(e, jour, P.jours[jour - 1]);
@@ -2930,17 +2959,20 @@
     sauverPlan();
   }
   /* Met une activité (pas encore au programme) dans le jour N.
-     Activité d'un jour : si le jour N est libre, elle le prend ; sinon un jour s'insère juste après et la suite recule. */
+     Activité d'un jour ou plus : si le jour N est libre, elle commence là ; sinon ses jours s'insèrent juste après et la suite recule. */
   function mettreDansJour(e, a, N) {
     var j = a.jours || 0, cible = N, P, l;
     figer(e);
     prog[clePg(e, a)] = [0, 0];
     if (j >= 1) {
       P = programme(e, joursTotal(e));
-      if (jourVide(P.jours[N - 1]) && joursBase(e) >= 1) {
+      if (!P.couvert[N - 1] && joursBase(e) >= 1) {
         plan.jours[e.id] = joursBase(e) - 1;
         if (j > 1) decalerJours(e, N + 1, j - 1);
-      } else { decalerJours(e, N + 1, j); cible = N + 1; }
+      } else {
+        var b = blocDuJour(P, N), fin = b ? b.debut + b.nb - 1 : N;
+        decalerJours(e, fin + 1, j); cible = fin + 1;
+      }
     }
     plan.activites[a.id] = true;
     l = programme(e, joursTotal(e)).jours[cible - 1].filter(function (b) { return b !== a; });
@@ -2948,9 +2980,32 @@
     ecrire(CLES4.prog, prog); sauverPlan();
     return cible;
   }
+  // Réécrit le programme d'après des blocs de jours mis dans un nouvel ordre
+  function rangerBlocs(e, P, blocs) {
+    var debut = 1;
+    blocs.forEach(function (b) {
+      for (var k = 0; k < b.nb; k++) renumeroter(e, debut + k, P.jours[b.debut - 1 + k]);
+      debut += b.nb;
+    });
+  }
   function placerActivite(e, a, jour) {
     figer(e);
-    var Dold = joursTotal(e), avant = activiteChoisie(a), P = programme(e, Dold), l2;
+    var Dold = joursTotal(e), avant = activiteChoisie(a), P = programme(e, Dold), l2, b;
+    // Activité de plusieurs jours déjà au programme : ses jours se déplacent ensemble
+    if (avant && a.jours > 1 && jour > 0) {
+      var de = P.blocs.filter(function (x) { return P.jours.slice(x.debut - 1, x.debut - 1 + x.nb).some(function (l) { return l.indexOf(a) >= 0; }); })[0];
+      var vers = blocDuJour(P, jour);
+      if (de && vers) {
+        if (de !== vers) {
+          var blocs = P.blocs.slice();
+          blocs.splice(blocs.indexOf(de), 1);
+          blocs.splice(blocs.indexOf(vers) + (vers.debut > de.debut ? 1 : 0), 0, de);
+          rangerBlocs(e, P, blocs);
+          ecrire(CLES4.prog, prog);
+        }
+        return;
+      }
+    }
     P.jours.forEach(function (l, n) {
       var k = l.indexOf(a);
       if (k >= 0) { l.splice(k, 1); renumeroter(e, n + 1, l); }
@@ -2959,13 +3014,30 @@
     if (jour > 0 && jour <= Dold) {
       if (!avant) {
         plan.activites[a.id] = true;
-        if ((a.jours || 0) >= 1) decalerJours(e, jour, a.jours); // l'activité s'insère : les jours suivants reculent
+        if ((a.jours || 0) >= 1) { // l'activité s'insère : les jours suivants reculent
+          b = blocDuJour(P, jour);
+          if (b) jour = b.debut;
+          decalerJours(e, jour, a.jours);
+        }
       }
       l2 = programme(e, joursTotal(e)).jours[jour - 1];
       l2.push(a); renumeroter(e, jour, l2);
       if (!avant) sauverPlan();
     }
     ecrire(CLES4.prog, prog);
+  }
+  /* Change la durée d'une activité (« modifier » enregistre la nouvelle valeur) et ajuste le programme autour. */
+  function changerDuree(id, modifier) {
+    var r = activiteParId(id);
+    if (!r || !activiteChoisie(r.a)) { modifier(); injecter(); return; }
+    var e = r.e, avant = r.a.jours || 0;
+    figer(e);
+    var Dold = joursTotal(e), p = placement(e, r.a, indexAct(e, r.a)), k;
+    modifier(); injecter();
+    var apres = (activiteParId(id).a.jours) || 0;
+    if (p && apres > avant) decalerJours(e, p[0] + Math.max(1, avant), apres - Math.max(1, avant));
+    for (k = 0; k < avant - apres; k++) retirerUnJour(e, Dold - k, p ? p[0] + Math.max(1, apres) : 0);
+    ecrire(CLES4.prog, prog); sauverPlan();
   }
   function deplacerDansJour(e, a, sens) {
     figer(e);
@@ -2988,7 +3060,7 @@
   function supprimerJour(e, N) {
     figer(e);
     var D = joursTotal(e), P = programme(e, D);
-    if (!jourVide(P.jours[N - 1])) { toast('Ce jour a des activités : retirez-les ou déplacez-les d\'abord'); return false; }
+    if (P.couvert[N - 1]) { toast('Ce jour a des activités : retirez-les ou déplacez-les d\'abord'); return false; }
     if (joursBase(e) < 1) { toast('Ce jour vient d\'une activité d\'un jour : retirez l\'activité pour le supprimer'); return false; }
     retirerUnJour(e, D, N);
     plan.jours[e.id] = joursBase(e) - 1;
@@ -2998,12 +3070,15 @@
   /* Nouvel ordre du programme lu à l'écran après un glisser-déposer :
      ordre = [{ ancien: n° du jour avant, acts: [ids dans l'ordre] }, …], aPlacer = ids sans jour */
   function appliquerOrdre(e, ordre, aPlacer) {
-    var P = programme(e, joursTotal(e));
-    ordre.forEach(function (o, i) {
-      var k = 0;
-      o.acts.forEach(function (id) { prog[e.id + '|' + id] = [i + 1, ++k]; });
-      // les activités pas retenues mais rangées dans ce jour suivent le jour
-      if (o.ancien && P.jours[o.ancien - 1]) P.jours[o.ancien - 1].forEach(function (a) { if (!activiteChoisie(a)) prog[clePg(e, a)] = [i + 1, 100 + (++k)]; });
+    var P = programme(e, joursTotal(e)), debut = 1;
+    ordre.forEach(function (o) {
+      var b = blocDuJour(P, o.ancien) || { debut: o.ancien, nb: 1 }, rangs = {}, places = {}, k;
+      // chaque activité garde son décalage dans le bloc ; une activité venue d'ailleurs prend son premier jour
+      for (k = 0; k < b.nb; k++) (P.jours[b.debut - 1 + k] || []).forEach(function (a) { places[a.id] = k; });
+      o.acts.forEach(function (id) { var d = debut + (places[id] || 0); rangs[d] = (rangs[d] || 0) + 1; prog[e.id + '|' + id] = [d, rangs[d]]; });
+      // les activités pas retenues mais rangées dans ces jours suivent
+      for (k = 0; k < b.nb; k++) (P.jours[b.debut - 1 + k] || []).forEach(function (a) { if (!activiteChoisie(a)) prog[clePg(e, a)] = [debut + k, 100 + a.id.length]; });
+      debut += b.nb;
     });
     aPlacer.forEach(function (id) { prog[e.id + '|' + id] = [0, 0]; });
     ecrire(CLES4.prog, prog);
@@ -3033,14 +3108,14 @@
   function ligneAct(x, a, jour) {
     var e = x.etape, D = x.total, ko = 'act|' + a.id, cle = clePg(e, a), n, opts;
     var h = '<div class="act-rangee' + (a.jours >= 1 ? ' act-journee' : '') + '" data-act-id="' + esc(a.id) + '">' +
-      (modeProches ? '' : '<button type="button" class="poignee" data-glisser="act" data-cle="' + esc(a.id) + '" aria-label="Déplacer « ' + esc(a.nom) + ' » (glisser, ou flèches haut et bas)">' + ICO_POIGNEE + '</button>') +
+      (modeProches || (jour && a.jours > 1) ? '' : '<button type="button" class="poignee" data-glisser="act" data-cle="' + esc(a.id) + '" aria-label="Déplacer « ' + esc(a.nom) + ' » (glisser, ou flèches haut et bas)">' + ICO_POIGNEE + '</button>') +
       '<details class="act-ligne" data-ouvert="' + esc(ko) + '"' + (ouverts[ko] ? ' open' : '') + '><summary>' +
       '<span class="nom">' + esc(a.nom) + '</span><span class="meta">' + metaAct(e, a) + '</span></summary><div class="act-corps">' +
       (a.description ? '<p class="desc">' + esc(a.description) + '</p>' : (modeProches ? '' : '<p class="desc doux">Pas encore de description.</p>'));
     if (!modeProches) {
       opts = '<option value="0"' + (jour ? '' : ' selected') + '>À placer</option>';
       for (n = 1; n <= D; n++) opts += '<option value="' + n + '"' + (n === jour ? ' selected' : '') + '>J' + n + ' · ' + esc(dJour(x.arrivee + (n - 1) * JOUR)) + '</option>';
-      h += '<div class="act-actions"><label class="mini-champ">Changer de jour<select data-pg-jour="' + esc(cle) + '">' + opts + '</select></label>' +
+      h += '<div class="act-actions"><label class="mini-champ">' + (a.jours > 1 ? 'Commence le' : 'Changer de jour') + '<select data-pg-jour="' + esc(cle) + '">' + opts + '</select></label>' +
         '<button type="button" class="bouton" data-act-off="' + esc(a.id) + '">Retirer</button>' +
         (a.perso ? '<button type="button" class="bouton danger" data-ap-suppr="' + esc(a.id) + '">Supprimer</button>' : '') + '</div>' + modifAct(a);
     }
@@ -3063,7 +3138,8 @@
         return '<button type="button" class="puce-idee" data-idee="' + esc(a.id) + '" data-idee-jour="' + n + '">+ ' + esc(a.nom) + (a.jours ? ' <small>' + jours(a.jours) + '</small>' : '') + '</button>';
       }).join('') + '</div><p class="mini-titre">ou une nouvelle</p>' : '') +
       '<div class="mini-form"><input type="text" class="mf-nom" maxlength="60" autocomplete="off" placeholder="Nom : resto, balade, visite…" aria-label="Nom de l\'activité">' +
-      '<div class="rangee"><select class="mf-jours" aria-label="Durée"><option value="0">Dans la journée</option><option value="1">1 jour entier</option><option value="2">2 jours</option></select>' +
+      '<label class="mini-champ">Durée en jours · 0 = dans la journée<input type="number" class="mf-jours" min="0" max="30" step="1" inputmode="numeric" value="0"></label>' +
+      '<div class="rangee">' +
       '<input type="text" class="mf-cout" inputmode="decimal" autocomplete="off" placeholder="€ / pers." aria-label="Coût par personne en euros"></div>' +
       '<textarea class="mf-desc" rows="2" maxlength="1000" placeholder="Description (facultatif) : horaires, adresse, conseils…" aria-label="Description de l\'activité"></textarea>' +
       '<button type="button" class="bouton plein" data-creer-jour="' + n + '" data-etape="' + esc(e.id) + '">Ajouter au J' + n + '</button></div></div></details>';
@@ -3075,7 +3151,7 @@
     var aPlacer = P.libres.filter(activiteChoisie);
     var idees = (e.activites || []).filter(function (a) { return !activiteChoisie(a); })
       .sort(function (a, b) { return (ORDRE_STATUT[a.statut] || 0) - (ORDRE_STATUT[b.statut] || 0); });
-    var libres = P.jours.filter(jourVide).length;
+    var libres = P.couvert.filter(function (c) { return !c; }).length;
 
     if (!modeProches) {
       html += '<div class="duree-tuiles">' +
@@ -3098,15 +3174,18 @@
     }
 
     html += '<div class="jours-liste" data-etape="' + esc(e.id) + '" data-arrivee="' + x.arrivee + '">';
-    P.jours.forEach(function (l, n) {
-      var l2 = l.filter(activiteChoisie), vide = !l2.length;
-      html += '<div class="jour-carte' + (vide ? ' jour-libre' : '') + '" data-jour="' + (n + 1) + '"><div class="jour-tete">' +
-        '<span class="jour-num">J' + (n + 1) + '</span><span class="jour-date">' + esc(dJour(x.arrivee + n * JOUR)) + '</span>' +
-        '<span class="jour-etat">' + (vide ? 'Journée libre' : '') + '</span>' +
-        (modeProches ? '' : (vide && base > 0 ? '<button type="button" class="icone-bouton" data-jour-suppr="' + (n + 1) + '" data-etape="' + esc(e.id) + '" aria-label="Supprimer le jour J' + (n + 1) + '">' + ICO_POUBELLE + '</button>' : '') +
-          '<button type="button" class="poignee" data-glisser="jour" data-cle="' + (n + 1) + '" aria-label="Déplacer le jour J' + (n + 1) + ' avec ses activités (glisser, ou flèches haut et bas)">' + ICO_POIGNEE + '</button>') +
-        '</div><div class="zone-acts">' + l2.map(function (a) { return ligneAct(x, a, n + 1); }).join('') + '</div>' +
-        (modeProches ? '' : ajoutDansJour(x, n + 1, idees)) + '</div>';
+    P.blocs.forEach(function (b) {
+      var n = b.debut - 1, fin = n + b.nb - 1, acts = '', vide = !P.couvert[n];
+      var nom = 'J' + b.debut + (b.nb > 1 ? '–J' + (fin + 1) : '');
+      var date = dJour(x.arrivee + n * JOUR) + (b.nb > 1 ? ' → ' + dJour(x.arrivee + fin * JOUR) : '');
+      for (var k = n; k <= fin; k++) acts += P.jours[k].filter(activiteChoisie).map(function (a) { vide = false; return ligneAct(x, a, k + 1); }).join('');
+      html += '<div class="jour-carte' + (vide ? ' jour-libre' : '') + '" data-jour="' + b.debut + '" data-nb="' + b.nb + '"><div class="jour-tete">' +
+        '<span class="jour-num">' + nom + '</span><span class="jour-date">' + esc(date) + '</span>' +
+        '<span class="jour-etat">' + (vide ? 'Journée libre' : (b.nb > 1 ? jours(b.nb) : '')) + '</span>' +
+        (modeProches ? '' : (vide && base > 0 ? '<button type="button" class="icone-bouton" data-jour-suppr="' + b.debut + '" data-etape="' + esc(e.id) + '" aria-label="Supprimer le jour J' + b.debut + '">' + ICO_POUBELLE + '</button>' : '') +
+          '<button type="button" class="poignee" data-glisser="jour" data-cle="' + b.debut + '" aria-label="Déplacer ' + (b.nb > 1 ? 'les jours ' : 'le jour ') + nom + ' avec les activités (glisser, ou flèches haut et bas)">' + ICO_POIGNEE + '</button>') +
+        '</div><div class="zone-acts">' + acts + '</div>' +
+        (modeProches ? '' : ajoutDansJour(x, b.debut, idees)) + '</div>';
     });
     html += '</div>';
     if (!modeProches) html += '<button type="button" class="ajout-jour" data-jour-ajout="' + esc(e.id) + '">+ Ajouter un jour<span>J' + (D + 1) + ' · ' + esc(dJour(x.depart)) + '</span></button>';
@@ -3126,9 +3205,10 @@
   /* « Modifier » dans le détail d'une activité : son nom et sa description */
   function modifAct(a) {
     var ko = 'modif|' + a.id;
-    return '<details class="act-modif" data-ouvert="' + esc(ko) + '"' + (ouverts[ko] ? ' open' : '') + '><summary>✏️ Modifier le nom, le prix et la description</summary>' +
+    return '<details class="act-modif" data-ouvert="' + esc(ko) + '"' + (ouverts[ko] ? ' open' : '') + '><summary>✏️ Modifier le nom, la durée, le prix et la description</summary>' +
       '<div class="mini-form" data-modif="' + esc(a.id) + '">' +
       '<input type="text" class="ma-nom" maxlength="60" autocomplete="off" value="' + esc(a.nom) + '" aria-label="Nom de l\'activité">' +
+      '<label class="mini-champ">Durée en jours · 0 = dans la journée<input type="number" class="ma-jours" min="0" max="30" step="1" inputmode="numeric" value="' + (a.jours || 0) + '"></label>' +
       '<label class="mini-champ">Prix par personne (€) · « 30 » ou « 20-40 », vide = gratuit<input type="text" class="ma-cout" inputmode="decimal" autocomplete="off" placeholder="Gratuit" value="' + esc(texteCout(a.cout)) + '"></label>' +
       '<textarea class="ma-desc" rows="4" maxlength="1000" placeholder="Horaires, adresse, conseils, liens…" aria-label="Description">' + esc(a.description || '') + '</textarea>' +
       '<div class="act-boutons" style="margin-top:0"><button type="button" class="bouton plein" data-act-sauver="' + esc(a.id) + '">Enregistrer</button>' +
@@ -3144,24 +3224,27 @@
     var a = +m[1], b = m[2] ? +m[2] : a;
     return [Math.min(a, b), Math.max(a, b)];
   }
+  function lireDuree(t) { return Math.max(0, Math.min(30, parseInt(t, 10) || 0)); }
   function sauverModifAct(id, bouton) {
     var f = bouton.closest('[data-modif]'), nom = (f.querySelector('.ma-nom').value || '').trim().slice(0, 60);
     var desc = (f.querySelector('.ma-desc').value || '').trim().slice(0, 1000);
     if (!nom) { toast('Le nom ne peut pas être vide'); f.querySelector('.ma-nom').focus(); return; }
     var cout = lireCout(f.querySelector('.ma-cout').value);
     if (cout === false) { toast('Prix non compris : écrivez 30 ou 20-40'); f.querySelector('.ma-cout').focus(); return; }
+    var j = lireDuree(f.querySelector('.ma-jours').value);
     var p = activitesPerso.filter(function (x) { return x.id === id; })[0];
-    if (p) { p.nom = nom; p.description = desc; p.cout = cout; ecrire(CLES4.perso, activitesPerso); }
-    else {
-      var r = activiteParId(id), o = r && (r.e._orig.activites.filter(function (x) { return x.id === id; })[0]);
-      if (!o) return;
+    var r = activiteParId(id), o = !p && r && (r.e._orig.activites.filter(function (x) { return x.id === id; })[0]);
+    if (!p && !o) return;
+    changerDuree(id, function () {
+      if (p) { p.nom = nom; p.description = desc; p.cout = cout; p.jours = j; ecrire(CLES4.perso, activitesPerso); return; }
       var m = {};
       if (nom !== o.nom) m.nom = nom;
       if (desc !== (o.description || '')) m.description = desc;
       if (JSON.stringify(cout) !== JSON.stringify(o.cout || null)) m.cout = cout;
+      if (j !== (o.jours || 0)) m.jours = j;
       if (Object.keys(m).length) activitesEdit[id] = m; else delete activitesEdit[id];
       ecrire(CLES4.act, activitesEdit);
-    }
+    });
     delete ouverts['modif|' + id];
     injecter(); rafraichir(); toast('Activité modifiée ✓');
   }
@@ -3171,7 +3254,7 @@
     var f = bouton.closest('.mini-form'), champNom = f.querySelector('.mf-nom');
     var nom = (champNom.value || '').trim().slice(0, 60);
     if (!nom) { toast('Donnez un nom à l\'activité'); champNom.focus(); return; }
-    var c = lireCout(f.querySelector('.mf-cout').value), j = parseInt(f.querySelector('.mf-jours').value, 10) || 0, id = 'ap-' + Date.now();
+    var c = lireCout(f.querySelector('.mf-cout').value), j = lireDuree(f.querySelector('.mf-jours').value), id = 'ap-' + Date.now();
     var desc = (f.querySelector('.mf-desc').value || '').trim().slice(0, 1000);
     activitesPerso.push({ id: id, etape: eid, nom: nom, jours: j, cout: c || null, statut: 'prevu', description: desc });
     plan.activites[id] = false; // pas encore au programme : mettreDansJour l'y met, au bon jour
@@ -3206,12 +3289,15 @@
   // Numéros et dates des jours mis à jour pendant qu'on glisse
   function renumeroterEcran(liste) {
     var arr = +liste.getAttribute('data-arrivee');
-    liste.querySelectorAll('.jour-carte[data-jour]').forEach(function (c, i) {
-      c.querySelector('.jour-num').textContent = 'J' + (i + 1);
-      c.querySelector('.jour-date').textContent = dJour(arr + i * JOUR);
-      var vide = !c.querySelector('.zone-acts > .act-rangee');
+    var i = 0;
+    liste.querySelectorAll('.jour-carte[data-jour]').forEach(function (c) {
+      var nb = +c.getAttribute('data-nb') || 1, fin = i + nb - 1;
+      c.querySelector('.jour-num').textContent = 'J' + (i + 1) + (nb > 1 ? '–J' + (fin + 1) : '');
+      c.querySelector('.jour-date').textContent = dJour(arr + i * JOUR) + (nb > 1 ? ' → ' + dJour(arr + fin * JOUR) : '');
+      var vide = nb === 1 && !c.querySelector('.zone-acts > .act-rangee');
       c.classList.toggle('jour-libre', vide);
-      c.querySelector('.jour-etat').textContent = vide ? 'Journée libre' : '';
+      c.querySelector('.jour-etat').textContent = vide ? 'Journée libre' : (nb > 1 ? jours(nb) : '');
+      i += nb;
     });
   }
   function validerOrdre(liste, focusSel) {
@@ -3304,7 +3390,8 @@
         frere = haut ? el.previousElementSibling : el.nextElementSibling;
         if (!frere) return;
         liste.insertBefore(el, haut ? frere : frere.nextSibling);
-        var pos = Array.prototype.indexOf.call(liste.querySelectorAll('.jour-carte[data-jour]'), el) + 1;
+        var pos = 1;
+        for (var av = el.previousElementSibling; av; av = av.previousElementSibling) pos += +av.getAttribute('data-nb') || 1;
         validerOrdre(liste, '[data-glisser="jour"][data-cle="' + pos + '"]');
       } else {
         el = h.closest('.act-rangee');
