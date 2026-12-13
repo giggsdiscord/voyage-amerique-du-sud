@@ -3125,7 +3125,7 @@
 
   /* Parcours détaillé d'une activité (trek) : ses étapes jour par jour, tracées sur la carte */
   var TRACES = { marche: { color: '#e8590c', weight: 4 }, voiture: { weight: 4, dashArray: '9 6' }, bateau: { color: '#1c7ed6', weight: 4, dashArray: '2 8' } };
-  var COULEURS_VOITURE = ['#7b2cbf', '#c2185b', '#00796b', '#5d4037']; // une couleur de voiture par jour
+  var COULEURS_VOITURE = ['#7b2cbf', '#c2185b', '#00796b', '#5d4037', '#827717']; // une couleur de voiture par jour
   var ICONES_MODE = { marche: '🥾', voiture: '🚗', bateau: '⛵' };
   function couleurVoiture(jour) { return COULEURS_VOITURE[(jour - 1) % COULEURS_VOITURE.length]; }
   var parcoursCarte = [], jourParcours = 0, legendeParcours = null; // jourParcours 0 = tous les jours
@@ -3170,6 +3170,12 @@
         pictoTrace(p.point, '<span class="point-parcours" title="' + (i + 1) + '. ' + esc(p.titre) + '">' + (i + 1) + '</span>', 22, bulle, 2000);
       });
     });
+    parcoursCarte.forEach(function (x) {
+      if (jourParcours > 3) return; // les campings servent les trois premiers jours
+      (x.a.camps || []).forEach(function (c) {
+        pictoTrace(c.point, '<span class="picto-trace picto-camp" title="' + esc(c.nom) + '">⛺</span>', 28, '<b>' + esc(c.nom) + '</b><br><span>' + esc(c.texte) + '</span>', 1500);
+      });
+    });
     // les routes d'abord, pour que les sentiers et le bateau restent visibles par-dessus
     lignes.sort(function (x, y) { return (x.t.mode === 'voiture' ? 0 : 1) - (y.t.mode === 'voiture' ? 0 : 1); });
     lignes.forEach(function (x) {
@@ -3195,8 +3201,9 @@
       d.innerHTML = '<b>Trek : quel jour ?</b><div class="jours-trek">' + [0].concat(jrs).map(function (j) {
           return '<button type="button" data-jour-trek="' + j + '" aria-pressed="' + (j === jourParcours) + '">' + (j ? 'J' + j : 'Tous') + '</button>';
         }).join('') + '</div>' +
-        '<div class="cles-trek"><span>🥾 ' + trait(TRACES.marche.color, 'solid') + 'À pied</span><span>⛵ ' + trait(TRACES.bateau.color, 'dotted') + 'Catamaran</span>' +
-        jrs.map(function (j) { return '<span>🚗 ' + trait(couleurVoiture(j), 'dashed') + 'J' + j + '</span>'; }).join('') + '</div>' +
+        '<div class="cles-trek"><span>🥾 ' + trait(TRACES.marche.color, 'solid') + 'À pied</span><span>⛵ ' + trait(TRACES.bateau.color, 'dotted') + 'Catamaran</span><span>⛺ Camping</span>' +
+        jrs.filter(function (j) { return parcoursCarte.some(function (x) { return x.a.parcours.some(function (p) { return p.jour === j && p.traces.some(function (t) { return t.mode === 'voiture'; }); }); }); })
+          .map(function (j) { return '<span>🚗 ' + trait(couleurVoiture(j), 'dashed') + 'J' + j + '</span>'; }).join('') + '</div>' +
         '<span class="sens">▲ sens de l\'aller</span>';
       L.DomEvent.disableClickPropagation(d);
       d.addEventListener('click', function (ev) {
