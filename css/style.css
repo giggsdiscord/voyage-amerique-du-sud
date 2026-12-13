@@ -779,6 +779,7 @@ i.point-resa { width: 8px !important; height: 8px !important; border-radius: 50%
 .cles-trek { display: grid; grid-template-columns: auto auto; gap: 2px 10px; }
 .legende-trek .jours-trek { display: flex; gap: 3px; margin-bottom: 3px; }
 .picto-camp { border-color: #2f7a45; }
+.picto-libre { border-color: #b8860b; border-style: dashed; }
 .legende-trek button { min-width: 30px; min-height: 30px; padding: 2px 4px; border-radius: 8px; border: 1px solid var(--trait); background: var(--surface-2); color: var(--encre); font-weight: 800; cursor: pointer; }
 .legende-trek button[aria-pressed="true"] { background: var(--primaire); color: var(--primaire-encre); border-color: transparent; }
 .legende-trek span { display: flex; align-items: center; gap: 6px; }

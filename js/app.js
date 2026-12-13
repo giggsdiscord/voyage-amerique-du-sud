@@ -3137,6 +3137,8 @@
       h += '<div class="parc-etape"><span class="point-parcours">' + (i + 1) + '</span><div><b>' + esc(p.titre) + '</b><br>' + esc(p.texte) + '</div></div>';
     });
     return '<details class="parcours" data-ouvert="' + esc(ko) + '"' + (ouverts[ko] ? ' open' : '') + '><summary>🥾 Parcours en ' + a.parcours.length + ' étapes</summary>' + h +
+      (a.gratuits ? '<p class="mini-titre">🚐 Si on est en van : nuits gratuites</p><p class="petit">Réservées aux vans et camping-cars. Tente interdite hors des campings.</p>' +
+        a.gratuits.map(function (c) { return '<p class="petit"><b>' + esc(c.nom) + '</b> : ' + esc(c.texte) + '</p>'; }).join('') : '') +
       '<p class="petit doux">Sur la carte : 🥾 orange = à pied, 🚗 tirets = voiture (une couleur par jour), ⛵ bleu pointillé = catamaran. Tracé indicatif (OpenStreetMap).</p></details>' +
       '<button type="button" class="bouton" data-parcours="' + esc(e.id + '|' + a.id) + '">🗺️ Voir le tracé sur la carte</button>';
   }
@@ -3171,6 +3173,11 @@
       });
     });
     parcoursCarte.forEach(function (x) {
+      (x.a.gratuits || []).forEach(function (c) {
+        pictoTrace(c.point, '<span class="picto-trace picto-libre" title="' + esc(c.nom) + '">🚐</span>', 28, '<b>' + esc(c.nom) + '</b><br><span>Si on est en van, gratuit. ' + esc(c.texte) + '</span>', 1400);
+      });
+    });
+    parcoursCarte.forEach(function (x) {
       if (jourParcours > 3) return; // les campings servent les trois premiers jours
       (x.a.camps || []).forEach(function (c) {
         pictoTrace(c.point, '<span class="picto-trace picto-camp" title="' + esc(c.nom) + '">⛺</span>', 28, '<b>' + esc(c.nom) + '</b><br><span>' + esc(c.texte) + '</span>', 1500);
@@ -3201,7 +3208,7 @@
       d.innerHTML = '<b>Trek : quel jour ?</b><div class="jours-trek">' + [0].concat(jrs).map(function (j) {
           return '<button type="button" data-jour-trek="' + j + '" aria-pressed="' + (j === jourParcours) + '">' + (j ? 'J' + j : 'Tous') + '</button>';
         }).join('') + '</div>' +
-        '<div class="cles-trek"><span>🥾 ' + trait(TRACES.marche.color, 'solid') + 'À pied</span><span>⛵ ' + trait(TRACES.bateau.color, 'dotted') + 'Catamaran</span><span>⛺ Camping</span>' +
+        '<div class="cles-trek"><span>🥾 ' + trait(TRACES.marche.color, 'solid') + 'À pied</span><span>⛵ ' + trait(TRACES.bateau.color, 'dotted') + 'Catamaran</span><span>⛺ Camping</span><span>🚐 Gratuit (van)</span>' +
         jrs.filter(function (j) { return parcoursCarte.some(function (x) { return x.a.parcours.some(function (p) { return p.jour === j && p.traces.some(function (t) { return t.mode === 'voiture'; }); }); }); })
           .map(function (j) { return '<span>🚗 ' + trait(couleurVoiture(j), 'dashed') + 'J' + j + '</span>'; }).join('') + '</div>' +
         '<span class="sens">▲ sens de l\'aller</span>';
