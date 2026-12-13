@@ -766,3 +766,9 @@ i.point-resa { width: 8px !important; height: 8px !important; border-radius: 50%
 /* Doc logistique */
 .doc-apercu { border-radius: 14px; overflow: hidden; border: 1px solid var(--trait); background: #fff; margin: 12px 0 6px; }
 .doc-apercu iframe { display: block; width: 100%; height: 70vh; border: 0; }
+
+/* Parcours détaillé d'un trek */
+.point-parcours { flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: #e8590c; color: #fff; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.4); font-weight: 800; font-size: .75rem; }
+.parcours { margin: 0 0 10px; }
+.parcours > summary { cursor: pointer; font-weight: 800; color: var(--primaire); min-height: 36px; display: flex; align-items: center; }
+.parc-etape { display: flex; gap: 10px; margin: 8px 0; font-size: .875rem; }

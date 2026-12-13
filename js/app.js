@@ -48,7 +48,7 @@
 
   var donnees = null;
   var plan = chargerPlan();
-  var carte = null, coucheActivites = null, marqueurs = {};
+  var carte = null, coucheActivites = null, coucheParcours = null, marqueurs = {};
 
   /* ---------- Outils ---------- */
   function $(s) { return document.querySelector(s); }
@@ -2093,6 +2093,7 @@
     carte.createPane('etapes').style.zIndex = 620;
 
     coucheActivites = L.layerGroup();
+    coucheParcours = L.layerGroup();
     cal.etapes.forEach(function (x) {
       var e = x.etape, p = paysDe(e.pays);
       var m = L.marker([e.lat, e.lng], {
@@ -2104,6 +2105,7 @@
       marqueurs[e.id] = m;
 
       (e.activites || []).forEach(function (a) {
+        if (a.parcours) dessinerParcours(e, a);
         if (typeof a.lat !== 'number') return;
         var coul = activiteChoisie(a) ? '#2f7a45' : (a.statut === 'suggestion' ? '#6d4ea0' : '#c08a12');
         L.marker([a.lat, a.lng], {
@@ -2121,6 +2123,7 @@
       carte.getContainer().classList.toggle('icones-petites', carte.getZoom() <= 4);
       // Vue de loin : centres d'intérêt réduits à de petits points pour laisser lire les numéros d'étape
       carte.getContainer().classList.toggle('points-petits', carte.getZoom() <= 6);
+      majParcours();
     }
     carte.on('zoomend', etiquettes);
 
@@ -2419,7 +2422,7 @@
 
   function evenements() {
     document.addEventListener('click', function (ev) {
-      var c = ev.target.closest('[data-fiche],[data-fermer],[data-carte],[data-moins],[data-plus],[data-marge-moins],[data-marge-plus],[data-rab-moins],[data-rab-plus],[data-act-on],[data-act-off],[data-onglet-fiche],[data-copier],[data-filtre],[data-section],[data-sync],[data-pg-haut],[data-pg-bas],[data-creer-jour],[data-act-sauver],[data-act-retablir],[data-doc],[data-idee],[data-jour-ajout],[data-jour-suppr],[data-ap-suppr],[data-ee-reset],[data-aller-section],#plan-copier,#plan-reset,#bouton-activites,#bouton-ensemble,#bouton-hors-ligne,#bouton-position,#afaire-masquer,#partager,#agenda,#sauvegarder,#taux-maj,#depenses-copier,#journal-copier,#bagages-vider,[data-devise],[data-suppr-depense],[data-suppr-bagage],[data-journal-modifier],[data-journal-supprimer],[data-qui],[data-filtre-qui],[data-decision],[data-scenario-charger],[data-scenario-supprimer],[data-suppr-urgence],[data-pays-ouvrir],[data-devise-ouvrir],#scenario-enregistrer,#decisions-copier,[data-recaler],[data-fixer],[data-defixer],#hl-carte,#hl-meteo,#lien-proches');
+      var c = ev.target.closest('[data-fiche],[data-fermer],[data-carte],[data-parcours],[data-moins],[data-plus],[data-marge-moins],[data-marge-plus],[data-rab-moins],[data-rab-plus],[data-act-on],[data-act-off],[data-onglet-fiche],[data-copier],[data-filtre],[data-section],[data-sync],[data-pg-haut],[data-pg-bas],[data-creer-jour],[data-act-sauver],[data-act-retablir],[data-doc],[data-idee],[data-jour-ajout],[data-jour-suppr],[data-ap-suppr],[data-ee-reset],[data-aller-section],#plan-copier,#plan-reset,#bouton-activites,#bouton-ensemble,#bouton-hors-ligne,#bouton-position,#afaire-masquer,#partager,#agenda,#sauvegarder,#taux-maj,#depenses-copier,#journal-copier,#bagages-vider,[data-devise],[data-suppr-depense],[data-suppr-bagage],[data-journal-modifier],[data-journal-supprimer],[data-qui],[data-filtre-qui],[data-decision],[data-scenario-charger],[data-scenario-supprimer],[data-suppr-urgence],[data-pays-ouvrir],[data-devise-ouvrir],#scenario-enregistrer,#decisions-copier,[data-recaler],[data-fixer],[data-defixer],#hl-carte,#hl-meteo,#lien-proches');
       if (!c) return;
       if (c.hasAttribute('data-sync')) { actionSync(c.getAttribute('data-sync'), c); return; }
       if (c.hasAttribute('data-onglet-fiche')) { choisirOngletFiche(c.getAttribute('data-onglet-fiche')); return; }
@@ -2558,6 +2561,15 @@
           if (pts.length > 1) carte.fitBounds(pts, { padding: [50, 50], maxZoom: 12 }); else carte.setView([e.lat, e.lng], 11);
         }, 120);
       }
+      else if (c.hasAttribute('data-parcours')) {
+        var rp = trouverActivite(c.getAttribute('data-parcours'));
+        fermerFiche(); location.hash = '#carte';
+        setTimeout(function () {
+          if (!carte || !rp) return;
+          carte.fitBounds(rp.a.parcours.map(function (p) { return p.point; }), { padding: [30, 30], maxZoom: 12 });
+          majParcours();
+        }, 120);
+      }
       else if (c.hasAttribute('data-moins') || c.hasAttribute('data-plus')) {
         var eid = c.getAttribute('data-moins') || c.getAttribute('data-plus');
         var et = donnees.etapes.filter(function (x) { return x.id === eid; })[0];
@@ -2584,7 +2596,7 @@
       else if (c.id === 'bouton-activites') {
         var on = c.getAttribute('aria-pressed') !== 'true';
         c.setAttribute('aria-pressed', String(on));
-        if (carte) { if (on) coucheActivites.addTo(carte); else carte.removeLayer(coucheActivites); }
+        if (carte) { if (on) coucheActivites.addTo(carte); else carte.removeLayer(coucheActivites); majParcours(); }
       }
       else if (c.id === 'bouton-ensemble') vueEnsemble();
       else if (c.id === 'bouton-position') localiser();
@@ -3104,6 +3116,37 @@
       (a.cout ? '<span class="chip chip-prix">' + fourchette(a.cout) + '</span>' : '');
   }
 
+  /* Parcours détaillé d'une activité (trek) : ses étapes jour par jour, tracées sur la carte */
+  var TRACES = { marche: { color: '#e8590c', weight: 4 }, voiture: { color: '#495057', weight: 3, dashArray: '8 7' }, bateau: { color: '#1c7ed6', weight: 4, dashArray: '2 8' } };
+  function htmlParcours(e, a) {
+    if (!a.parcours) return '';
+    var ko = 'parc|' + a.id, jour = 0, h = '';
+    a.parcours.forEach(function (p, i) {
+      if (p.jour !== jour) { jour = p.jour; h += '<p class="mini-titre">Jour ' + jour + ' du trek</p>'; }
+      h += '<div class="parc-etape"><span class="point-parcours">' + (i + 1) + '</span><div><b>' + esc(p.titre) + '</b><br>' + esc(p.texte) + '</div></div>';
+    });
+    return '<details class="parcours" data-ouvert="' + esc(ko) + '"' + (ouverts[ko] ? ' open' : '') + '><summary>🥾 Parcours en ' + a.parcours.length + ' étapes</summary>' + h +
+      '<p class="petit doux">Sur la carte : orange = à pied, gris pointillé = voiture, bleu pointillé = catamaran. Tracé indicatif (OpenStreetMap).</p></details>' +
+      '<button type="button" class="bouton" data-parcours="' + esc(e.id + '|' + a.id) + '">🗺️ Voir le tracé sur la carte</button>';
+  }
+  function dessinerParcours(e, a) {
+    a.parcours.forEach(function (p, i) {
+      var bulle = '<b>' + (i + 1) + '. ' + esc(p.titre) + '</b><br><span>' + esc(a.nom) + ' · jour ' + p.jour + '</span><br><button class="bouton" data-fiche="' + esc(e.id) + '">Voir l\'étape</button>';
+      p.traces.forEach(function (t) {
+        L.polyline(t.pts, { color: '#fff', weight: TRACES[t.mode].weight + 3, opacity: .8, interactive: false }).addTo(coucheParcours);
+        L.polyline(t.pts, TRACES[t.mode]).bindPopup(bulle).addTo(coucheParcours);
+      });
+      L.marker(p.point, { title: (i + 1) + '. ' + p.titre, zIndexOffset: 1000, icon: L.divIcon({ className: '', html: '<span class="point-parcours">' + (i + 1) + '</span>', iconSize: [22, 22], iconAnchor: [11, 11] }) })
+        .bindPopup(bulle).addTo(coucheParcours);
+    });
+  }
+  // Les tracés n'apparaissent que de près (et avec les centres d'intérêt affichés)
+  function majParcours() {
+    if (!carte || !coucheParcours) return;
+    var voir = carte.getZoom() >= 9 && carte.hasLayer(coucheActivites);
+    if (voir) coucheParcours.addTo(carte); else carte.removeLayer(coucheParcours);
+  }
+
   /* Une activité du programme : poignée ≡ pour la glisser, toucher pour lire, changer de jour ou retirer */
   function ligneAct(x, a, jour) {
     var e = x.etape, D = x.total, ko = 'act|' + a.id, cle = clePg(e, a), n, opts;
@@ -3111,7 +3154,7 @@
       (modeProches || (jour && a.jours > 1) ? '' : '<button type="button" class="poignee" data-glisser="act" data-cle="' + esc(a.id) + '" aria-label="Déplacer « ' + esc(a.nom) + ' » (glisser, ou flèches haut et bas)">' + ICO_POIGNEE + '</button>') +
       '<details class="act-ligne" data-ouvert="' + esc(ko) + '"' + (ouverts[ko] ? ' open' : '') + '><summary>' +
       '<span class="nom">' + esc(a.nom) + '</span><span class="meta">' + metaAct(e, a) + '</span></summary><div class="act-corps">' +
-      (a.description ? '<p class="desc">' + esc(a.description) + '</p>' : (modeProches ? '' : '<p class="desc doux">Pas encore de description.</p>'));
+      (a.description ? '<p class="desc">' + esc(a.description) + '</p>' : (modeProches ? '' : '<p class="desc doux">Pas encore de description.</p>')) + htmlParcours(e, a);
     if (!modeProches) {
       opts = '<option value="0"' + (jour ? '' : ' selected') + '>À placer</option>';
       for (n = 1; n <= D; n++) opts += '<option value="' + n + '"' + (n === jour ? ' selected' : '') + '>J' + n + ' · ' + esc(dJour(x.arrivee + (n - 1) * JOUR)) + '</option>';
@@ -3126,7 +3169,7 @@
     var ko = 'act|' + a.id;
     return '<div class="idee"><details class="act-ligne" data-ouvert="' + esc(ko) + '"' + (ouverts[ko] ? ' open' : '') + '><summary>' +
       '<span class="nom">' + esc(a.nom) + '</span><span class="meta"><span class="badge ' + esc(a.statut) + '">' + esc(STATUTS[a.statut] || a.statut) + '</span>' + metaAct(e, a) + '</span></summary>' +
-      '<div class="act-corps">' + (a.description ? '<p class="desc">' + esc(a.description) + '</p>' : '<p class="desc doux">Pas encore de description.</p>') +
+      '<div class="act-corps">' + (a.description ? '<p class="desc">' + esc(a.description) + '</p>' : '<p class="desc doux">Pas encore de description.</p>') + htmlParcours(e, a) +
       (a.perso ? '<div class="act-boutons"><button type="button" class="bouton danger" data-ap-suppr="' + esc(a.id) + '">Supprimer</button></div>' : '') + modifAct(a) + '</div></details>' +
       '<button type="button" class="bouton-ajout" data-act-on="' + esc(a.id) + '" aria-label="Ajouter « ' + esc(a.nom) + ' » au programme">+ Ajouter</button></div>';
   }
