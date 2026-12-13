@@ -2080,7 +2080,7 @@
 
     coucheActivites = L.layerGroup();
     coucheParcours = L.layerGroup();
-    parcoursCarte = [];
+    parcoursCarte = []; secteur = null;
     cal.etapes.forEach(function (x) {
       var e = x.etape, p = paysDe(e.pays);
       var m = L.marker([e.lat, e.lng], {
@@ -2091,8 +2091,10 @@
       m.on('click', function () { ouvrirFiche(e.id); });
       marqueurs[e.id] = m;
 
+      // Randos et trajets d'une étape (El Chaltén, El Calafate) : une couleur par jour
+      if (e.parcours) parcoursCarte.push({ e: e, a: null, nom: e.nom, pas: e.parcours, parJour: true });
       (e.activites || []).forEach(function (a) {
-        if (a.parcours) parcoursCarte.push({ e: e, a: a });
+        if (a.parcours) parcoursCarte.push({ e: e, a: a, nom: a.nom, pas: a.parcours });
         if (typeof a.lat !== 'number') return;
         var coul = activiteChoisie(a) ? '#2f7a45' : (a.statut === 'suggestion' ? '#6d4ea0' : '#c08a12');
         L.marker([a.lat, a.lng], {
@@ -2599,12 +2601,15 @@
         fermerFiche(); location.hash = '#carte';
         setTimeout(function () {
           if (!carte || !rp) return;
+          var pas = rp.a.parcours || (rp.e.parcours || []).filter(function (p) { return p.act === rp.a.id; });
+          if (!pas.length) return;
           // de la place en haut pour les boutons et en bas pour la légende, sans dézoomer au point de cacher les tracés
-          var zone = L.latLngBounds(rp.a.parcours.map(function (p) { return p.point; }));
-          var z = Math.max(9, Math.min(12, carte.getBoundsZoom(zone, false, L.point(40, 260))));
+          var zone = zoneParcours({ pas: pas });
+          var z = Math.max(9, Math.min(13, carte.getBoundsZoom(zone, false, L.point(40, 260))));
           carte.setView(zone.getCenter(), z, { animate: false });
           carte.panBy([0, 25], { animate: false });
           majParcours();
+          if (!rp.a.parcours) choisirJourParcours(pas[0].jour);
         }, 120);
       }
       else if (c.hasAttribute('data-moins') || c.hasAttribute('data-plus')) {
@@ -3159,8 +3164,19 @@
   var ICONES_MODE = { marche: '🥾', voiture: '🚗', bateau: '⛵' };
   function couleurVoiture(jour) { return COULEURS_VOITURE[(jour - 1) % COULEURS_VOITURE.length]; }
   var parcoursCarte = [], jourParcours = 0, legendeParcours = null; // jourParcours 0 = tous les jours
+  var COULEURS_JOUR = ['#e8590c', '#7b2cbf', '#c2185b', '#00796b', '#5d4037', '#827717'];
+  var secteur = null; // le parcours affiché sur la carte : celui qu'on regarde
+  // Sous une activité d'une étape à tracés : durée, distance, dénivelé et lien vers la carte
+  function htmlTraceActivite(e, a) {
+    var pas = (e.parcours || []).filter(function (p) { return p.act === a.id; });
+    if (!pas.length) return '';
+    return pas.map(function (p) {
+      return p.traces.map(function (t) { return t.infos ? '<p class="petit">' + ICONES_MODE[t.mode] + ' ' + esc(t.infos) + '</p>' : ''; }).join('') +
+        '<p class="petit doux">' + esc(p.texte) + '</p>';
+    }).join('') + '<button type="button" class="bouton" data-parcours="' + esc(e.id + '|' + a.id) + '">🗺️ Voir le tracé sur la carte</button>';
+  }
   function htmlParcours(e, a) {
-    if (!a.parcours) return '';
+    if (!a.parcours) return htmlTraceActivite(e, a);
     var ko = 'parc|' + a.id, jour = 0, h = '';
     a.parcours.forEach(function (p, i) {
       if (p.jour !== jour) { jour = p.jour; h += '<p class="mini-titre">Jour ' + jour + ' du trek</p>'; }
@@ -3193,23 +3209,25 @@
   }
   function dessinerParcours() {
     coucheParcours.clearLayers();
-    var lignes = [];
-    parcoursCarte.forEach(function (x) {
-      x.a.parcours.forEach(function (p, i) {
+    var lignes = [], vus = secteur ? [secteur] : [];
+    vus.forEach(function (x) {
+      x.pas.forEach(function (p, i) {
         if (jourParcours && p.jour !== jourParcours) return;
-        var bulle = '<b>' + (i + 1) + '. ' + esc(p.titre) + '</b><br><span>' + esc(x.a.nom) + ' · jour ' + p.jour + '</span><br><button class="bouton" data-fiche="' + esc(x.e.id) + '">Voir l\'étape</button>';
-        p.traces.forEach(function (t) { lignes.push({ t: t, jour: p.jour, bulle: bulle }); });
-        pictoTrace(p.point, '<span class="point-parcours" title="' + (i + 1) + '. ' + esc(p.titre) + '">' + (i + 1) + '</span>', 22, bulle, 2000);
+        var infos = p.traces.map(function (t) { return t.infos ? '<br>' + ICONES_MODE[t.mode] + ' ' + esc(t.infos) : ''; }).join('');
+        var bulle = '<b>' + (i + 1) + '. ' + esc(p.titre) + '</b><br><span>' + esc(x.nom) + ' · jour ' + p.jour + '</span>' + infos + '<br><button class="bouton" data-fiche="' + esc(x.e.id) + '">Voir l\'étape</button>';
+        p.traces.forEach(function (t) { lignes.push({ t: t, jour: p.jour, bulle: bulle, parJour: x.parJour }); });
+        var fond = x.parJour ? ' style="background:' + couleurJour(p.jour) + '"' : '';
+        pictoTrace(p.point, '<span class="point-parcours"' + fond + ' title="' + (i + 1) + '. ' + esc(p.titre) + '">' + (i + 1) + '</span>', 22, bulle, 2000);
       });
     });
-    parcoursCarte.forEach(function (x) {
-      (x.a.gratuits || []).forEach(function (c) {
+    vus.forEach(function (x) {
+      ((x.a || {}).gratuits || []).forEach(function (c) {
         pictoTrace(c.point, '<span class="picto-trace picto-libre" title="' + esc(c.nom) + '">🚐</span>', 28, '<b>' + esc(c.nom) + '</b><br><span>Si on est en van, gratuit. ' + esc(c.texte) + '</span>', 1400);
       });
     });
-    parcoursCarte.forEach(function (x) {
+    vus.forEach(function (x) {
       if (jourParcours === 4) return; // le jour 4 on dort au refuge
-      (x.a.camps || []).forEach(function (c) {
+      ((x.a || {}).camps || []).forEach(function (c) {
         pictoTrace(c.point, '<span class="picto-trace picto-camp" title="' + esc(c.nom) + '">⛺</span>', 28, '<b>' + esc(c.nom) + '</b><br><span>' + esc(c.texte) + '</span>', 1500);
       });
     });
@@ -3217,7 +3235,8 @@
     lignes.sort(function (x, y) { return (x.t.mode === 'voiture' ? 0 : 1) - (y.t.mode === 'voiture' ? 0 : 1); });
     lignes.forEach(function (x) {
       var mode = x.t.mode, style = Object.assign({}, TRACES[mode]), km = longueurKm(x.t.pts);
-      if (mode === 'voiture') style.color = couleurVoiture(x.jour);
+      if (x.parJour) style.color = couleurJour(x.jour);
+      else if (mode === 'voiture') style.color = couleurVoiture(x.jour);
       L.polyline(x.t.pts, { color: '#fff', weight: style.weight + 3, opacity: .85, interactive: false }).addTo(coucheParcours);
       L.polyline(x.t.pts, style).bindPopup(x.bulle).addTo(coucheParcours);
       if (km > 2.5) (km > 25 ? [.2, .45, .8] : [.3, .75]).forEach(function (part) {
@@ -3225,46 +3244,69 @@
         pictoTrace(s.point, '<span class="fleche-trace" style="color:' + style.color + ';transform:rotate(' + Math.round(s.angle) + 'deg)">▲</span>', 18, x.bulle, 500);
       });
       var m = surTrace(x.t.pts, km > 25 ? .63 : .52);
-      pictoTrace(m.point, '<span class="picto-trace" style="border-color:' + style.color + '">' + ICONES_MODE[mode] + (mode === 'voiture' ? '<small style="color:' + style.color + '">J' + x.jour + '</small>' : '') + '</span>', 28, x.bulle, 1000);
+      pictoTrace(m.point, '<span class="picto-trace" style="border-color:' + style.color + '">' + ICONES_MODE[mode] + (mode === 'voiture' || x.parJour ? '<small style="color:' + style.color + '">J' + x.jour + '</small>' : '') + '</span>' +
+        (x.parJour && x.t.infos ? '<span class="etiq-trace" style="border-color:' + style.color + '">' + esc(x.t.infos) + '</span>' : ''), 28, x.bulle, 1000);
     });
   }
-  // Légende du trek, avec le choix du jour affiché
+  function couleurJour(jour) { return COULEURS_JOUR[(jour - 1) % COULEURS_JOUR.length]; }
+  // Légende du secteur affiché, avec le choix du jour
   function creerLegendeParcours() {
     var c = L.control({ position: 'bottomright' });
     c.onAdd = function () {
-      var d = L.DomUtil.create('div', 'legende legende-trek'), jrs = [];
-      parcoursCarte.forEach(function (x) { x.a.parcours.forEach(function (p) { if (jrs.indexOf(p.jour) < 0) jrs.push(p.jour); }); });
+      var x = secteur, d = L.DomUtil.create('div', 'legende legende-trek'), jrs = [], html;
+      x.pas.forEach(function (p) { if (jrs.indexOf(p.jour) < 0) jrs.push(p.jour); });
+      jrs.sort(function (a, b) { return a - b; });
       function trait(couleur, forme) { return '<i class="trait" style="border-top:4px ' + forme + ' ' + couleur + '"></i>'; }
-      d.innerHTML = '<b>Trek : quel jour ?</b><div class="jours-trek">' + [0].concat(jrs).map(function (j) {
-          return '<button type="button" data-jour-trek="' + j + '" aria-pressed="' + (j === jourParcours) + '">' + (j ? 'J' + j : 'Tous') + '</button>';
-        }).join('') + '</div>' +
-        '<div class="cles-trek"><span>🥾 ' + trait(TRACES.marche.color, 'solid') + 'À pied</span><span>⛵ ' + trait(TRACES.bateau.color, 'dotted') + 'Catamaran</span><span>⛺ Camping</span><span>🚐 Gratuit (van)</span>' +
-        jrs.filter(function (j) { return parcoursCarte.some(function (x) { return x.a.parcours.some(function (p) { return p.jour === j && p.traces.some(function (t) { return t.mode === 'voiture'; }); }); }); })
-          .map(function (j) { return '<span>🚗 ' + trait(couleurVoiture(j), 'dashed') + 'J' + j + '</span>'; }).join('') + '</div>' +
-        '<span class="sens">▲ sens de l\'aller</span>';
+      function aMode(mode, jour) { return x.pas.some(function (p) { return (!jour || p.jour === jour) && p.traces.some(function (t) { return t.mode === mode; }); }); }
+      html = '<b>' + esc(x.parJour ? x.nom : 'Trek') + ' : quel jour ?</b><div class="jours-trek">' + [0].concat(jrs).map(function (j) {
+        return '<button type="button" data-jour-trek="' + j + '" aria-pressed="' + (j === jourParcours) + '">' + (j ? 'J' + j : 'Tous') + '</button>';
+      }).join('') + '</div>';
+      if (x.parJour) {
+        html += '<div class="cles-jours">' + jrs.map(function (j) {
+          var p = x.pas.filter(function (q) { return q.jour === j; })[0];
+          return '<span>' + trait(couleurJour(j), 'solid') + 'J' + j + ' ' + esc(p.court || p.titre) + '</span>';
+        }).join('') + '</div><div class="cles-trek">' + (aMode('marche') ? '<span>🥾 plein</span>' : '') + (aMode('voiture') ? '<span>🚗 tirets</span>' : '') + (aMode('bateau') ? '<span>⛵ points</span>' : '') + '</div>';
+      } else {
+        html += '<div class="cles-trek"><span>🥾 ' + trait(TRACES.marche.color, 'solid') + 'À pied</span><span>⛵ ' + trait(TRACES.bateau.color, 'dotted') + 'Catamaran</span><span>⛺ Camping</span><span>🚐 Gratuit (van)</span>' +
+          jrs.filter(function (j) { return aMode('voiture', j); }).map(function (j) { return '<span>🚗 ' + trait(couleurVoiture(j), 'dashed') + 'J' + j + '</span>'; }).join('') + '</div>';
+      }
+      d.innerHTML = html + '<span class="sens">▲ sens de l\'aller</span>';
       L.DomEvent.disableClickPropagation(d);
       d.addEventListener('click', function (ev) {
         var b = ev.target.closest('[data-jour-trek]');
-        if (!b) return;
-        jourParcours = +b.getAttribute('data-jour-trek');
-        d.querySelectorAll('[data-jour-trek]').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
-        dessinerParcours();
+        if (b) choisirJourParcours(+b.getAttribute('data-jour-trek'));
       });
       return d;
     };
     return c;
   }
-  // Les tracés et leur légende n'apparaissent que de près, sur le secteur du trek (et avec les centres d'intérêt affichés)
+  function choisirJourParcours(jour) {
+    jourParcours = jour;
+    if (legendeParcours) legendeParcours.getContainer().querySelectorAll('[data-jour-trek]').forEach(function (b) { b.setAttribute('aria-pressed', String(+b.getAttribute('data-jour-trek') === jour)); });
+    dessinerParcours();
+  }
+  function zoneParcours(x) {
+    return L.latLngBounds([].concat.apply([], x.pas.map(function (p) { return [p.point].concat.apply([p.point], p.traces.map(function (t) { return t.pts; })); })));
+  }
+  // Les tracés et leur légende n'apparaissent que de près, pour le secteur regardé (et avec les centres d'intérêt affichés)
   function majParcours() {
     if (!carte || !coucheParcours || !parcoursCarte.length) return;
-    var zone = L.latLngBounds([].concat.apply([], parcoursCarte.map(function (x) { return x.a.parcours.map(function (p) { return p.point; }); })));
-    var voir = carte.getZoom() >= 9 && carte.hasLayer(coucheActivites) && carte.getBounds().intersects(zone);
-    if (voir) { coucheParcours.addTo(carte); if (!legendeParcours) legendeParcours = creerLegendeParcours().addTo(carte); }
-    else {
-      carte.removeLayer(coucheParcours);
-      if (legendeParcours) { legendeParcours.remove(); legendeParcours = null; }
+    var choisi = null, mini = Infinity;
+    if (carte.getZoom() >= 9 && carte.hasLayer(coucheActivites)) {
+      var vue = carte.getBounds(), centre = carte.getCenter();
+      parcoursCarte.forEach(function (x) {
+        var z = zoneParcours(x), d = centre.distanceTo(z.getCenter());
+        if (vue.intersects(z) && d < mini) { mini = d; choisi = x; }
+      });
     }
-    carte.getContainer().classList.toggle('mode-trek', voir);
+    if (choisi !== secteur) {
+      secteur = choisi; jourParcours = 0;
+      if (legendeParcours) { legendeParcours.remove(); legendeParcours = null; }
+      dessinerParcours();
+    }
+    if (secteur) { coucheParcours.addTo(carte); if (!legendeParcours) legendeParcours = creerLegendeParcours().addTo(carte); }
+    else carte.removeLayer(coucheParcours);
+    carte.getContainer().classList.toggle('mode-trek', !!secteur);
   }
 
   /* Une activité du programme : poignée ≡ pour la glisser, toucher pour lire, changer de jour ou retirer */
@@ -3332,7 +3374,7 @@
 
     if (aPlacer.length && !modeProches) {
       html += '<div class="a-placer"><p class="a-placer-titre">📌 À placer (' + aPlacer.length + ')</p>' +
-        '<p class="petit" style="margin:0 0 6px">Glissez-les dans un jour avec ≡, ou touchez-les pour choisir le jour.</p>' +
+        '<p class="petit" style="margin:0 0 6px">Maintenez ≡ puis glissez-les dans un jour, ou touchez-les pour choisir le jour.</p>' +
         '<div class="zone-acts">' + aPlacer.map(function (a) { return ligneAct(x, a, 0); }).join('') + '</div></div>';
     }
 
@@ -3509,21 +3551,44 @@
     validerOrdre(g.liste);
     toast(g.type === 'jour' ? 'Jours réorganisés' : 'Activité déplacée');
   }
+  var APPUI_MS = 350; // au doigt, il faut maintenir la poignée avant de déplacer : un défilement ne bouge rien
   function brancherGlisser() {
-    var d = $('#fiche');
-    d.addEventListener('pointerdown', function (ev) {
-      var h = ev.target.closest && ev.target.closest('[data-glisser]');
-      if (!h || modeProches || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
+    var d = $('#fiche'), attente = null;
+    function oublierAppui() { if (attente) { clearTimeout(attente.delai); attente = null; } }
+    function commencer(h, pointeur, y) {
       var type = h.getAttribute('data-glisser'), el = h.closest(type === 'jour' ? '.jour-carte' : '.act-rangee');
-      if (!el) return;
-      ev.preventDefault();
-      try { h.setPointerCapture(ev.pointerId); } catch (err) { /* ignoré */ }
-      glisse = { type: type, el: el, poignee: h, fiche: d.querySelector('.fiche-contenu'), liste: d.querySelector('.jours-liste'), y0: ev.clientY,
-        decalage: ev.clientY - el.getBoundingClientRect().top, y: ev.clientY, bouge: false, vitesse: 0 };
+      if (!el || !el.isConnected) return false;
+      try { h.setPointerCapture(pointeur); } catch (err) { /* ignoré */ }
+      glisse = { type: type, el: el, poignee: h, fiche: d.querySelector('.fiche-contenu'), liste: d.querySelector('.jours-liste'), y0: y,
+        decalage: y - el.getBoundingClientRect().top, y: y, bouge: false, vitesse: 0 };
       glisse.minuterie = setInterval(function () {
         if (glisse && glisse.bouge && glisse.vitesse) { d.scrollTop += glisse.vitesse; placerGlisse(glisse.y); }
       }, 16);
+      return true;
+    }
+    d.addEventListener('pointerdown', function (ev) {
+      var h = ev.target.closest && ev.target.closest('[data-glisser]');
+      if (!h || modeProches || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
+      if (ev.pointerType === 'mouse') { ev.preventDefault(); commencer(h, ev.pointerId, ev.clientY); return; }
+      oublierAppui();
+      var id = ev.pointerId, y = ev.clientY;
+      attente = { id: id, x: ev.clientX, y: y, delai: setTimeout(function () {
+        attente = null;
+        if (!commencer(h, id, y)) return;
+        glisse.el.classList.add('en-glisse'); // on voit que l'élément est « pris »
+        if (navigator.vibrate) navigator.vibrate(20);
+      }, APPUI_MS) };
     });
+    // Le doigt a bougé avant la fin du délai : c'est un défilement
+    d.addEventListener('pointermove', function (ev) {
+      if (attente && ev.pointerId === attente.id && Math.hypot(ev.clientX - attente.x, ev.clientY - attente.y) > 8) oublierAppui();
+    });
+    // Une fois l'élément pris, la page ne défile plus sous le doigt
+    d.addEventListener('touchmove', function (ev) { if (glisse && ev.cancelable) ev.preventDefault(); }, { passive: false });
+    d.addEventListener('contextmenu', function (ev) { if (ev.target.closest && ev.target.closest('[data-glisser]')) ev.preventDefault(); });
+    d.addEventListener('pointerup', oublierAppui);
+    d.addEventListener('pointercancel', oublierAppui);
+    d.addEventListener('scroll', oublierAppui);
     d.addEventListener('pointermove', function (ev) {
       var g = glisse;
       if (!g) return;

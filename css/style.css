@@ -676,7 +676,7 @@ i.point-resa { width: 8px !important; height: 8px !important; border-radius: 50%
 .jour-libre .jour-num { background: var(--surface-2); color: var(--doux); }
 .poignee, .icone-bouton {
   flex: none; width: 40px; height: 40px; display: inline-grid; place-items: center; border: 0; border-radius: 10px;
-  background: none; color: var(--doux); cursor: grab; touch-action: none;
+  background: none; color: var(--doux); cursor: grab; touch-action: pan-y; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none;
 }
 .icone-bouton { cursor: pointer; touch-action: auto; }
 .poignee svg, .icone-bouton svg { width: 22px; height: 22px; }
@@ -783,6 +783,8 @@ i.point-resa { width: 8px !important; height: 8px !important; border-radius: 50%
 .legende-trek button { min-width: 30px; min-height: 30px; padding: 2px 4px; border-radius: 8px; border: 1px solid var(--trait); background: var(--surface-2); color: var(--encre); font-weight: 800; cursor: pointer; }
 .legende-trek button[aria-pressed="true"] { background: var(--primaire); color: var(--primaire-encre); border-color: transparent; }
 .legende-trek span { display: flex; align-items: center; gap: 6px; }
+.cles-jours { display: flex; flex-direction: column; gap: 1px; }
+.etiq-trace { position: absolute; top: 30px; left: 50%; transform: translateX(-50%); white-space: nowrap; background: #fff; color: #1f2933; border: 2px solid; border-radius: 7px; padding: 0 5px; font-size: .68rem; font-weight: 800; line-height: 1.5; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
 .legende-trek i.trait { display: inline-block; width: 22px; height: 0; border-radius: 0; background: none; margin: 0; }
 .mode-trek .leaflet-bottom.leaflet-left .legende, .mode-trek .leaflet-tooltip.etiquette { display: none; }
 .mode-trek .point-activite { transform: scale(.6); opacity: .85; }
