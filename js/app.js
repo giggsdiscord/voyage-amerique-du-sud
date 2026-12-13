@@ -2810,7 +2810,7 @@
         var c = Object.assign({}, a, m); c.modifiee = true;
         return c;
       }).concat(activitesPerso.filter(function (p) { return p.etape === e.id; }).map(function (p) {
-        return { id: p.id, nom: p.nom, jours: p.jours || 0, cout: p.cout || null, statut: p.statut || 'prevu', description: p.description || '', perso: true };
+        return { id: p.id, nom: p.nom, jours: p.jours || 0, cout: p.cout || null, statut: p.statut || 'prevu', description: p.description || '', lat: p.lat, lng: p.lng, perso: true };
       }));
     });
   }

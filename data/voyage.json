@@ -89,7 +89,8 @@
       "notes": "🇦🇷 Parc national Los Glaciares.",
       "activites": [
         {"id":"perito-moreno","nom":"Glacier Perito Moreno","jours":1,"statut":"prevu","lat":-50.496,"lng":-73.137,"description":"Passerelles face au front du glacier. Option : mini-trekking sur la glace.","cout":[50,80]},
-        {"id":"upsala-spegazzini","nom":"Glaciers Upsala et Spegazzini","jours":1,"statut":"prevu","lat":-50.05,"lng":-73.25,"description":"Croisière d'une journée sur le lac Argentino entre les icebergs.","cout":[150,250]}
+        {"id":"upsala-spegazzini","nom":"Glaciers Upsala et Spegazzini","jours":1,"statut":"prevu","lat":-50.05,"lng":-73.25,"description":"Croisière d'une journée sur le lac Argentino entre les icebergs.","cout":[150,250]},
+        {"id":"nibepo-aike","nom":"Estancia Nibepo Aike","jours":0,"statut":"prevu","lat":-50.5643,"lng":-72.8639,"description":"Journée à la ferme au bord du lac Argentino, à environ 60 km d'El Calafate (piste) : élevage, balade à cheval, agneau grillé.","cout":[60,100]}
       ]
     },
     {
