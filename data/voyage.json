@@ -98,9 +98,11 @@
       "hebergement": null,
       "notes": "🇦🇷 Parc national Los Glaciares.",
       "activites": [
-        {"id":"perito-moreno","nom":"Glacier Perito Moreno","jours":1,"statut":"prevu","lat":-50.496,"lng":-73.137,"description":"Passerelles face au front du glacier. Option : mini-trekking sur la glace.","cout":[50,80]},
-        {"id":"upsala-spegazzini","nom":"Glaciers Upsala et Spegazzini","jours":1,"statut":"prevu","lat":-50.05,"lng":-73.25,"description":"Croisière d'une journée sur le lac Argentino entre les icebergs.","cout":[150,250]},
-        {"id":"nibepo-aike","nom":"Estancia Nibepo Aike","jours":0,"statut":"prevu","lat":-50.5643,"lng":-72.8639,"description":"Journée à la ferme au bord du lac Argentino, à environ 60 km d'El Calafate (piste) : élevage, balade à cheval, agneau grillé.","cout":[60,100]}
+        {"id":"mirador-ciudad","nom":"Visite d'El Calafate et Mirador de la Ciudad","jours":0,"statut":"prevu","lat":-50.3445,"lng":-72.269,"description":"Demi-journée à l'arrivée. Mirador sur les hauteurs (15 à 20 min de montée, environ 1 h aller-retour, prévoir eau et coupe-vent), puis Avenida del Libertador, Plaza Pioneros et bord du lac. Gratuit."},
+        {"id":"laguna-nimez","nom":"Reserva Laguna Nimez","jours":0,"statut":"suggestion","lat":-50.3284,"lng":-72.2683,"description":"Option de fin de journée, à environ 1 km du centre : boucle plate de 2,5 à 3 km (1 h 30), flamants roses, cygnes à cou noir et ibis au coucher du soleil.","cout":[10,15]},
+        {"id":"perito-moreno","nom":"Glacier Perito Moreno","jours":1,"statut":"prevu","lat":-50.496,"lng":-73.137,"description":"Passerelles face au front du glacier (2 à 3 h sur place), à environ 80 km, 1 h 30 de route. Option : Safari Náutico, 1 h de bateau au pied de la glace (45 à 75 € en plus). Prix estimé : entrée du parc (28 à 30 €) + transport ou excursion (50 à 75 €).","cout":[78,105]},
+        {"id":"upsala-spegazzini","nom":"Glaciers Upsala et Spegazzini","jours":1,"statut":"prevu","lat":-50.05,"lng":-73.25,"description":"Croisière Todo Glaciares depuis Puerto Punta Bandera : 6 à 7 h de navigation (environ 10 h avec transferts), débarquement à la base Spegazzini et icebergs du canal Upsala. Réservation indispensable en haute saison. Prix estimé : croisière (185 à 330 €, Solo Patagonia) + entrée du parc (28 à 30 €), déjeuner en plus.","cout":[213,360]},
+        {"id":"nibepo-aike","nom":"Estancia Nibepo Aike","jours":0,"statut":"prevu","lat":-50.5643,"lng":-72.8639,"description":"Journée ou demi-journée à la ferme au bord du Lago Roca, à environ 55 km : randonnée le long du Brazo Rico, vue sur la face sud du Perito Moreno, asado d'agneau. Prix estimé : « Día de Campo » avec transferts et repas (110 à 170 €) + entrée du parc si non comprise. Avec randonnée à cheval : 300 à 340 €.","cout":[138,200]}
       ]
     },
     {
@@ -111,13 +113,15 @@
       "lat": -49.3315,
       "lng": -72.8863,
       "altitude": 400,
-      "jours": 9,
+      "jours": 4,
       "hebergement": null,
-      "notes": "🇦🇷 Capitale du trekking, mi-mars : début possible des couleurs d'automne. Garder des jours de marge : le Fitz Roy est souvent dans les nuages.",
+      "notes": "🇦🇷 Capitale du trekking, mi-mars : début possible des couleurs d'automne. Garder des jours de marge : le Fitz Roy est souvent dans les nuages. Entrée du parc Los Glaciares : env. 28 à 30 € par jour, Flexipass 3 jours env. 57 €, 7 jours env. 100 € (non compté dans le budget).",
       "activites": [
-        {"id":"laguna-de-los-tres","nom":"Fitz Roy et Laguna de los Tres","jours":1,"statut":"prevu","lat":-49.271,"lng":-73.005,"description":"Randonnée de 20 km aller-retour, dernière heure très raide. Lever de soleil sur le Fitz Roy."},
-        {"id":"glaciar-huemul","nom":"Glacier Huemul","jours":1,"statut":"prevu","lat":-49.03,"lng":-72.87,"description":"Au bord du Lago del Desierto, à 37 km au nord d'El Chaltén.","cout":[30,60]},
-        {"id":"laguna-torre","nom":"Laguna Torre","jours":1,"statut":"suggestion","lat":-49.308,"lng":-73.07,"description":"Lagune glaciaire face au Cerro Torre, randonnée plus facile."}
+        {"id":"mirador-condores","nom":"Mirador de los Cóndores et de las Águilas","jours":0,"statut":"prevu","lat":-49.342,"lng":-72.889,"description":"Demi-journée (1 h 30 à 2 h 30), le jour d'arrivée : 4 à 6 km aller-retour depuis le village, environ 150 m de dénivelé. Vue sur El Chaltén, le Fitz Roy, la steppe et les condors."},
+        {"id":"laguna-de-los-tres","nom":"Fitz Roy et Laguna de los Tres","jours":1,"statut":"prevu","lat":-49.271,"lng":-73.005,"description":"20 à 24 km aller-retour, 750 à 800 m de dénivelé, 7 à 9 h. Très raide sur le dernier kilomètre. Départ très tôt pour le lever de soleil sur le Fitz Roy à la Laguna de los Tres ; au retour : Laguna Sucia puis cascade Escondida. Ne pas oublier le mirador Fitz Roy sur Strava (peut-être 1 km en plus)."},
+        {"id":"glaciar-huemul","nom":"Glacier Huemul","jours":1,"statut":"suggestion","lat":-49.03,"lng":-72.87,"description":"Au bord du Lago del Desierto, à 37 km au nord d'El Chaltén.","cout":[30,60]},
+        {"id":"laguna-torre","nom":"Laguna Torre","jours":1,"statut":"prevu","lat":-49.308,"lng":-73.07,"description":"18 à 19 km aller-retour, 300 à 400 m de dénivelé, 6 à 7 h, sentier plus roulant que celui du Fitz Roy. Face au Cerro Torre et aux icebergs ; option : longer la moraine jusqu'au Mirador Maestri (2 km en plus)."},
+        {"id":"pliegue-tumbado","nom":"Loma del Pliegue Tumbado","jours":1,"statut":"prevu","lat":-49.3594,"lng":-72.9675,"description":"Environ 20 km aller-retour, 1 000 m de dénivelé, 7 à 8 h. Panorama à 360° sur le Fitz Roy, le Cerro Torre et le lac Viedma. Crête très exposée au vent : à faire par temps clair et calme."}
       ]
     },
     {
