@@ -2067,27 +2067,13 @@
     // Pastilles d'icônes (bus, avion, voiture…) au milieu des trajets, au-dessus des lignes mais sous les étapes
     carte.createPane('icones-trajets').style.zIndex = 550;
 
-    // Un segment par trajet, dessiné selon le moyen de transport.
-    cal.etapes.forEach(function (x, i) {
-      if (i === 0) return;
-      var a = cal.etapes[i - 1].etape, b = x.etape, t = b.trajet || { modes: [], statut: 'propose' };
-      var m = MODES[(t.modes || [])[0]] || { couleur: '#6b7280', tirets: '4 6' };
-      var sur = t.statut === 'choisi' || t.statut === 'reserve';
-      L.polyline([[a.lat, a.lng], [b.lat, b.lng]], {
-        color: m.couleur, weight: sur ? 5 : 4, opacity: sur ? 1 : .8, dashArray: m.tirets, interactive: false
-      }).addTo(carte);
-      // Zone de clic plus large, invisible, pour le doigt.
-      var popupTrajet = '<b>' + icones(t) + ' ' + esc(a.nom) + ' → ' + esc(b.nom) + '</b><br>' + esc(t.resume || 'Trajet à définir') +
-        '<br><span>' + esc(STATUTS_TRAJET[t.statut] || '') + '</span>';
-      L.polyline([[a.lat, a.lng], [b.lat, b.lng]], { color: '#000', weight: 22, opacity: 0 }).bindPopup(popupTrajet).addTo(carte);
-      // Pastille avec l'icône du moyen de transport, au milieu du trajet
-      if ((t.modes || []).length && (a.lat !== b.lat || a.lng !== b.lng)) {
-        L.marker([(a.lat + b.lat) / 2, (a.lng + b.lng) / 2], {
-          pane: 'icones-trajets', title: nomsModes(t) + ' : ' + a.nom + ' → ' + b.nom,
-          icon: L.divIcon({ className: '', html: '<span class="pastille-trajet" style="border-color:' + m.couleur + '">' + icones(t) + '</span>', iconSize: [0, 0] })
-        }).bindPopup(popupTrajet).addTo(carte);
-      }
-    });
+    // Un tracé par trajet : les vraies routes de data/routes.json, sinon une ligne droite (avion, ordre des étapes modifié).
+    var coucheTrajets = L.layerGroup().addTo(carte);
+    dessinerTrajets(cal, coucheTrajets, {});
+    fetch('data/routes.json').then(function (r) { return r.json(); }).then(function (routes) {
+      coucheTrajets.clearLayers();
+      dessinerTrajets(cal, coucheTrajets, routes);
+    }).catch(function () { /* les lignes droites restent */ });
 
     // Les étapes numérotées passent toujours au-dessus des centres d'intérêt (mais sous les étiquettes et les bulles)
     carte.createPane('etapes').style.zIndex = 620;
@@ -2143,6 +2129,50 @@
     // Les arcs des vols se dessinent une fois la carte positionnée (Leaflet a besoin d'une vue)
     dessinerVols();
   }
+  function dessinerTrajets(cal, couche, routes) {
+    cal.etapes.forEach(function (x, i) {
+      if (i === 0) return;
+      var a = cal.etapes[i - 1].etape, b = x.etape, t = b.trajet || { modes: [], statut: 'propose' };
+      var route = routes[a.id + '>' + b.id];
+      var morceaux = route || [{ mode: (t.modes || [])[0], pts: [[a.lat, a.lng], [b.lat, b.lng]] }];
+      var sur = t.statut === 'choisi' || t.statut === 'reserve';
+      var popupTrajet = '<b>' + icones(t) + ' ' + esc(a.nom) + ' → ' + esc(b.nom) + '</b><br>' + esc(t.resume || 'Trajet à définir') +
+        '<br><span>' + esc(STATUTS_TRAJET[t.statut] || '') + (route ? ' · tracé indicatif' : '') + '</span>';
+      var tous = [];
+      morceaux.forEach(function (s) {
+        var m = MODES[s.mode] || { couleur: '#6b7280', tirets: '4 6' };
+        tous = tous.concat(s.pts);
+        L.polyline(s.pts, { color: m.couleur, weight: sur ? 5 : 4, opacity: sur ? 1 : .85, dashArray: m.tirets, interactive: false }).addTo(couche);
+        // Zone de clic plus large, invisible, pour le doigt.
+        L.polyline(s.pts, { color: '#000', weight: 22, opacity: 0 }).bindPopup(popupTrajet).addTo(couche);
+      });
+      // Pastille avec l'icône du moyen de transport, à mi-chemin du tracé
+      if ((t.modes || []).length && (a.lat !== b.lat || a.lng !== b.lng)) {
+        var m1 = MODES[t.modes[0]] || { couleur: '#6b7280' };
+        L.marker(milieuTrace(tous), {
+          pane: 'icones-trajets', title: nomsModes(t) + ' : ' + a.nom + ' → ' + b.nom,
+          icon: L.divIcon({ className: '', html: '<span class="pastille-trajet" style="border-color:' + m1.couleur + '">' + icones(t) + '</span>', iconSize: [0, 0] })
+        }).bindPopup(popupTrajet).addTo(couche);
+      }
+    });
+  }
+  function milieuTrace(pts) {
+    var longueurs = [], total = 0;
+    for (var i = 1; i < pts.length; i++) {
+      var d = distanceKm({ lat: pts[i - 1][0], lng: pts[i - 1][1] }, { lat: pts[i][0], lng: pts[i][1] });
+      longueurs.push(d); total += d;
+    }
+    var reste = total / 2;
+    for (var j = 0; j < longueurs.length; j++) {
+      if (reste <= longueurs[j]) {
+        var f = longueurs[j] ? reste / longueurs[j] : 0;
+        return [pts[j][0] + (pts[j + 1][0] - pts[j][0]) * f, pts[j][1] + (pts[j + 1][1] - pts[j][1]) * f];
+      }
+      reste -= longueurs[j];
+    }
+    return pts[0];
+  }
+
   /* Frontières des pays du voyage (data/frontieres.geojson) et nom en grand.
      Couleur et position du nom : champs "couleur" et "etiquette" du pays dans voyage.json. */
   var PAYS_PAR_DEFAUT = {
@@ -3178,7 +3208,7 @@
       });
     });
     parcoursCarte.forEach(function (x) {
-      if (jourParcours > 3) return; // les campings servent les trois premiers jours
+      if (jourParcours === 4) return; // le jour 4 on dort au refuge
       (x.a.camps || []).forEach(function (c) {
         pictoTrace(c.point, '<span class="picto-trace picto-camp" title="' + esc(c.nom) + '">⛺</span>', 28, '<b>' + esc(c.nom) + '</b><br><span>' + esc(c.texte) + '</span>', 1500);
       });
