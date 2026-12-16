@@ -357,6 +357,7 @@ body.sur-carte { overflow: hidden; }
 #carte { height: 60vh; width: 100%; background: var(--surface-2); }
 .carte-outils { position: absolute; top: 10px; left: 56px; right: 10px; z-index: 500; display: flex; flex-wrap: wrap; gap: 6px; }
 .carte-outils .puce { box-shadow: var(--ombre); }
+@media (max-width: 600px) { .nom-service { display: none; } }
 .carte-etat { position: absolute; bottom: 10px; left: 10px; right: 10px; z-index: 500; margin: 0; }
 .carte-etat:not(:empty) { background: var(--surface); padding: 8px 12px; border-radius: 10px; box-shadow: var(--ombre); font-size: .875rem; }
 .marqueur { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; border: 2px solid #fff; color: #fff; font: 800 13px/1 system-ui, sans-serif; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
@@ -368,6 +369,8 @@ body.sur-carte { overflow: hidden; }
 }
 /* Vue d'ensemble : pastilles plus petites pour ne pas surcharger */
 .icones-petites .pastille-trajet { padding: 0 3px; font-size: 9px; border-width: 1.5px; }
+.temps-trajet { margin-left: 3px; font-size: 11px; color: #1d2633; }
+.icones-petites .temps-trajet { display: none; }
 .marqueur-vol { background: #2b6cb0; font-size: 15px; }
 .marqueur-vol.petit-vol { width: 24px; height: 24px; font-size: 12px; }
 .vol-carte {
@@ -390,6 +393,22 @@ body.sur-carte { overflow: hidden; }
 }
 .leaflet-tooltip.etiquette::before { display: none; }
 .sans-etiquettes .leaflet-tooltip.etiquette { display: none; }
+/* Points de service du van : essence, eau, vidange */
+.point-van {
+  position: absolute; transform: translate(-50%, -50%);
+  display: inline-flex; gap: 1px; padding: 2px 5px; white-space: nowrap;
+  border-radius: 8px; border: 2px solid #c2410c; background: #fff;
+  font: 14px/1.2 system-ui, sans-serif; box-shadow: 0 1px 4px rgba(0,0,0,.35);
+}
+.point-van.eau { border-color: #0277bd; }
+.point-van.vidange { border-color: #6d4c41; }
+.point-van.a-confirmer { border-style: dashed; }
+.services-loin .point-van { width: 10px; height: 10px; padding: 0; border-width: 0; border-radius: 50%; background: #c2410c; font-size: 0; box-shadow: 0 0 0 1.5px #fff; }
+.services-loin .point-van.eau { background: #0277bd; }
+.services-loin .point-van.vidange { background: #6d4c41; }
+.services-caches .point-van { display: none; }
+.liste-services { list-style: none; margin: 8px 0 0; padding: 0; }
+.liste-services li { padding: 8px 0; border-top: 1px solid var(--trait); }
 /* Vue de loin : centres d'intérêt réduits à de petits points, sous les numéros d'étape */
 .points-petits .point-activite { transform: scale(.5); border-width: 4px; font-size: 0; opacity: .9; }
 .nom-pays {

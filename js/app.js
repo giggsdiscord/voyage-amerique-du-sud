@@ -25,6 +25,7 @@
     bus: { ico: '🚌', nom: 'Bus', couleur: '#b9532f', tirets: '8 6' },
     train: { ico: '🚆', nom: 'Train', couleur: '#5b3f8c', tirets: null },
     voiture: { ico: '🚗', nom: 'Voiture', couleur: '#2f7a45', tirets: null },
+    van: { ico: '🚐', nom: 'Van', couleur: '#2f7a45', tirets: null },
     colectivo: { ico: '🚐', nom: 'Colectivo', couleur: '#b9532f', tirets: '8 6' },
     tour: { ico: '🚐', nom: 'Excursion organisée', couleur: '#b9532f', tirets: '8 6' },
     taxi: { ico: '🚕', nom: 'Taxi', couleur: '#b9532f', tirets: '8 6' },
@@ -40,6 +41,33 @@
   }
   function nomsModes(t) {
     return (t.modes || []).map(function (m) { return (MODES[m] || { nom: m }).nom; }).join(' + ');
+  }
+  /* Distance et temps de conduite (champs "km" et "duree" du trajet), hors pauses et frontières */
+  function dureeTrajet(t) {
+    return t && t.km ? t.km.toLocaleString('fr-FR') + ' km · environ ' + t.duree + ' de conduite' : '';
+  }
+
+  /* Points de service du van ("van.points" de voyage.json) : essence, eau, vidange */
+  var SERVICES = { essence: ['⛽', 'Essence'], eau: ['💧', 'Eau'], vidange: ['🚽', 'Vidange'] };
+  var SOURCES_SERVICE = {
+    officiel: 'Annoncé par le lieu ou la mairie', osm: 'Vu sur OpenStreetMap', aconfirmer: '⚠️ À confirmer sur place'
+  };
+  function servicesVers(id) {
+    return ((donnees.van && donnees.van.points) || []).filter(function (p) { return p.vers === id; });
+  }
+  function nomsServices(p) { return p.types.map(function (s) { return SERVICES[s][0] + ' ' + SERVICES[s][1]; }).join(' · '); }
+  function lienService(p) {
+    return '<a href="' + esc(lienMaps(p.lat, p.lng)) + '" target="_blank" rel="noopener noreferrer">Ouvrir dans Maps</a>';
+  }
+  function blocServices(id) {
+    var l = servicesVers(id);
+    if (!l.length) return '';
+    return '<details class="plus-info"><summary>⛽💧🚽 Essence, eau et vidange sur ce trajet (' + l.length + ')</summary><ul class="liste-services">' +
+      l.map(function (p) {
+        return '<li><b>' + esc(p.nom) + '</b> <span class="petit doux">vers le km ' + p.km + '</span><br>' + nomsServices(p) +
+          (p.texte ? '<br><span class="petit">' + esc(p.texte) + '</span>' : '') +
+          '<br><span class="petit doux">' + SOURCES_SERVICE[p.source] + ' · </span><span class="petit">' + lienService(p) + '</span></li>';
+      }).join('') + '</ul></details>';
   }
   function badgeTrajet(t) {
     var s = t.statut || 'propose';
@@ -473,7 +501,7 @@
         if (t) {
           html += '<button class="trajet" data-fiche="' + esc(x.etape.id) + '" aria-label="Trajet vers ' + esc(x.etape.nom) + '">' +
             '<span class="trajet-ico" aria-hidden="true">' + icones(t) + '</span>' +
-            '<span class="trajet-texte">' + esc(t.resume || nomsModes(t)) + '</span>' + badgeTrajet(t) + '</button>';
+            '<span class="trajet-texte">' + (t.km ? '<b>' + esc(dureeTrajet(t)) + '</b><br>' : '') + esc(t.resume || nomsModes(t)) + '</span>' + badgeTrajet(t) + '</button>';
         }
         html += '<button class="etape-carte" data-fiche="' + esc(x.etape.id) + '">' +
           '<span class="num" style="background:' + esc(p.couleur) + '">' + x.num + '</span>' +
@@ -623,12 +651,13 @@
       var t = e.trajet, prec = x.num > 1 ? cal.etapes[x.num - 2].etape.nom : null;
       html += '<h3>Pour venir' + (prec ? ' depuis ' + esc(prec) : '') + '</h3>' +
         '<div class="info"><div class="ligne entre"><span><span aria-hidden="true">' + icones(t) + '</span> <strong>' + esc(nomsModes(t)) + '</strong></span>' + badgeTrajet(t) + '</div>' +
+        (t.km ? '<p style="margin:6px 0 0"><b>' + esc(dureeTrajet(t)) + '</b></p>' : '') +
         '<p style="margin:6px 0 0">' + esc(t.resume || '') + '</p>' +
         (t.details ? '<p class="petit doux" style="margin:4px 0 0">' + esc(t.details) + '</p>' : '') +
         (function () {
           var l = x.num > 1 && lienItineraire(cal.etapes[x.num - 2].etape, e);
           return l ? '<p class="petit" style="margin:8px 0 0"><a href="' + esc(l) + '" target="_blank" rel="noopener noreferrer">Voir le trajet dans Maps</a></p>' : '';
-        })() + '</div>';
+        })() + '</div>' + blocServices(e.id);
     }
     html += '<details class="plus-info" id="meteo-fiche"' + (meteoOuverte ? ' open' : '') + '><summary>🌤️ Météo sur place (5 jours)</summary><div id="meteo-contenu">' + (meteoOuverte ? blocMeteo(e) : '') + '</div></details>';
     if (meteoOuverte) chargerMeteo(e, majMeteoFiche);
@@ -2105,6 +2134,9 @@
       });
     });
     coucheActivites.addTo(carte);
+    carte.createPane('services').style.zIndex = 540; // sous les temps de trajet
+    coucheServices = L.layerGroup().addTo(carte);
+    dessinerServices();
     dessinerParcours();
 
     // Les noms des points d'intérêt s'affichent dès qu'on zoome un peu.
@@ -2113,6 +2145,9 @@
       carte.getContainer().classList.toggle('icones-petites', carte.getZoom() <= 4);
       // Vue de loin : centres d'intérêt réduits à de petits points pour laisser lire les numéros d'étape
       carte.getContainer().classList.toggle('points-petits', carte.getZoom() <= 6);
+      // Essence, eau, vidange : cachés de très loin, simples points ensuite, puis icônes
+      carte.getContainer().classList.toggle('services-caches', carte.getZoom() <= 4);
+      carte.getContainer().classList.toggle('services-loin', carte.getZoom() <= 7);
       majParcours();
     }
     carte.on('zoomend', etiquettes);
@@ -2131,6 +2166,20 @@
     // Les arcs des vols se dessinent une fois la carte positionnée (Leaflet a besoin d'une vue)
     dessinerVols();
   }
+  var coucheServices = null, servicesMasques = {};
+  function dessinerServices() {
+    coucheServices.clearLayers();
+    ((donnees.van && donnees.van.points) || []).forEach(function (p) {
+      var vus = p.types.filter(function (s) { return !servicesMasques[s]; });
+      if (!vus.length) return;
+      L.marker([p.lat, p.lng], {
+        pane: 'services', title: p.nom,
+        icon: L.divIcon({ className: '', html: '<span class="point-van ' + vus[vus.length - 1] + (p.source === 'aconfirmer' ? ' a-confirmer' : '') + '">' +
+          vus.map(function (s) { return SERVICES[s][0]; }).join('') + '</span>', iconSize: [0, 0] })
+      }).bindPopup('<b>' + esc(p.nom) + '</b><br>' + nomsServices(p) + (p.texte ? '<br>' + esc(p.texte) : '') +
+        '<br><span>' + SOURCES_SERVICE[p.source] + '</span><br>' + lienService(p)).addTo(coucheServices);
+    });
+  }
   function dessinerTrajets(cal, couche, routes) {
     cal.etapes.forEach(function (x, i) {
       if (i === 0) return;
@@ -2138,7 +2187,7 @@
       var route = routes[a.id + '>' + b.id];
       var morceaux = route || [{ mode: (t.modes || [])[0], pts: [[a.lat, a.lng], [b.lat, b.lng]] }];
       var sur = t.statut === 'choisi' || t.statut === 'reserve';
-      var popupTrajet = '<b>' + icones(t) + ' ' + esc(a.nom) + ' → ' + esc(b.nom) + '</b><br>' + esc(t.resume || 'Trajet à définir') +
+      var popupTrajet = '<b>' + icones(t) + ' ' + esc(a.nom) + ' → ' + esc(b.nom) + '</b><br>' + (t.km ? '<b>' + esc(dureeTrajet(t)) + '</b><br>' : '') + esc(t.resume || 'Trajet à définir') +
         '<br><span>' + esc(STATUTS_TRAJET[t.statut] || '') + (route ? ' · tracé indicatif' : '') + '</span>';
       var tous = [];
       morceaux.forEach(function (s) {
@@ -2153,7 +2202,7 @@
         var m1 = MODES[t.modes[0]] || { couleur: '#6b7280' };
         L.marker(milieuTrace(tous), {
           pane: 'icones-trajets', title: nomsModes(t) + ' : ' + a.nom + ' → ' + b.nom,
-          icon: L.divIcon({ className: '', html: '<span class="pastille-trajet" style="border-color:' + m1.couleur + '">' + icones(t) + '</span>', iconSize: [0, 0] })
+          icon: L.divIcon({ className: '', html: '<span class="pastille-trajet" style="border-color:' + m1.couleur + '">' + icones(t) + (t.duree ? '<b class="temps-trajet">' + esc(t.duree) + '</b>' : '') + '</span>', iconSize: [0, 0] })
         }).bindPopup(popupTrajet).addTo(couche);
       }
     });
@@ -2457,7 +2506,7 @@
 
   function evenements() {
     document.addEventListener('click', function (ev) {
-      var c = ev.target.closest('[data-fiche],[data-fermer],[data-carte],[data-parcours],[data-moins],[data-plus],[data-marge-moins],[data-marge-plus],[data-rab-moins],[data-rab-plus],[data-act-on],[data-act-off],[data-onglet-fiche],[data-copier],[data-filtre],[data-section],[data-sync],[data-pg-haut],[data-pg-bas],[data-creer-jour],[data-act-sauver],[data-act-retablir],[data-doc],[data-idee],[data-jour-ajout],[data-jour-suppr],[data-ap-suppr],[data-ee-reset],[data-aller-section],#plan-copier,#plan-reset,#bouton-activites,#bouton-ensemble,#bouton-hors-ligne,#bouton-position,#afaire-masquer,#partager,#agenda,#sauvegarder,#taux-maj,#depenses-copier,#journal-copier,#bagages-vider,[data-devise],[data-suppr-depense],[data-suppr-bagage],[data-journal-modifier],[data-journal-supprimer],[data-qui],[data-filtre-qui],[data-decision],[data-scenario-charger],[data-scenario-supprimer],[data-suppr-urgence],[data-pays-ouvrir],[data-devise-ouvrir],#scenario-enregistrer,#decisions-copier,[data-recaler],[data-fixer],[data-defixer],#hl-carte,#hl-meteo,#lien-proches');
+      var c = ev.target.closest('[data-fiche],[data-fermer],[data-carte],[data-parcours],[data-moins],[data-plus],[data-marge-moins],[data-marge-plus],[data-rab-moins],[data-rab-plus],[data-act-on],[data-act-off],[data-onglet-fiche],[data-copier],[data-filtre],[data-section],[data-sync],[data-pg-haut],[data-pg-bas],[data-creer-jour],[data-act-sauver],[data-act-retablir],[data-doc],[data-idee],[data-jour-ajout],[data-jour-suppr],[data-ap-suppr],[data-ee-reset],[data-aller-section],[data-service],#plan-copier,#plan-reset,#bouton-activites,#bouton-ensemble,#bouton-hors-ligne,#bouton-position,#afaire-masquer,#partager,#agenda,#sauvegarder,#taux-maj,#depenses-copier,#journal-copier,#bagages-vider,[data-devise],[data-suppr-depense],[data-suppr-bagage],[data-journal-modifier],[data-journal-supprimer],[data-qui],[data-filtre-qui],[data-decision],[data-scenario-charger],[data-scenario-supprimer],[data-suppr-urgence],[data-pays-ouvrir],[data-devise-ouvrir],#scenario-enregistrer,#decisions-copier,[data-recaler],[data-fixer],[data-defixer],#hl-carte,#hl-meteo,#lien-proches');
       if (!c) return;
       if (c.hasAttribute('data-sync')) { actionSync(c.getAttribute('data-sync'), c); return; }
       if (c.hasAttribute('data-onglet-fiche')) { choisirOngletFiche(c.getAttribute('data-onglet-fiche')); return; }
@@ -2634,6 +2683,12 @@
       else if (c.id === 'plan-copier') copier(resumeTexte());
       else if (c.id === 'plan-reset') {
         if (confirm('Revenir aux durées et activités de départ ?')) { plan = { debut: null, jours: {}, activites: {}, marges: {} }; sauverPlan(); rafraichir(); toast('Valeurs de départ rétablies'); }
+      }
+      else if (c.hasAttribute('data-service')) {
+        var service = c.getAttribute('data-service');
+        servicesMasques[service] = !servicesMasques[service];
+        c.setAttribute('aria-pressed', String(!servicesMasques[service]));
+        if (coucheServices) dessinerServices();
       }
       else if (c.id === 'bouton-activites') {
         var on = c.getAttribute('aria-pressed') !== 'true';

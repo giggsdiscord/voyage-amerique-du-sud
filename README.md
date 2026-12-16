@@ -50,8 +50,16 @@ Chaque étape peut avoir un champ `trajet` (comment on y arrive depuis l'étape 
 "trajet": { "modes": ["bus"], "resume": "Bus de nuit, environ 9 h", "details": "Cruz del Sur", "statut": "choisi" }
 ```
 
-- `modes` : `vol`, `bus`, `train`, `voiture`, `colectivo`, `tour`, `taxi`, `bateau`, `marche`, `velo` (plusieurs possibles).
+- `modes` : `vol`, `bus`, `train`, `voiture`, `colectivo`, `van`, `tour`, `taxi`, `bateau`, `marche`, `velo` (plusieurs possibles).
 - `statut` : `propose`, `choisi` ou `reserve`. Sur la carte, un trajet choisi ou réservé est tracé plus épais.
+
+- `km` et `duree` (facultatifs) : distance et temps de conduite, affichés sur la carte et dans la fiche.
+
+## Points de service du van
+
+`van.points` : essence, eau et vidange. `types` (`essence`, `eau`, `vidange`), `vers` = étape d'arrivée du trajet concerné,
+`km` = position sur ce trajet, `source` = `officiel`, `osm` ou `aconfirmer`.
+Les tracés sont dans `data/routes.json` (clé `depart>arrivee`) : à refaire si l'ordre des étapes change.
 
 ## Sections du voyage et conseils
 
